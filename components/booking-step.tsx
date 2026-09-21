@@ -5,6 +5,7 @@ import {
   buildSlots,
   selectionFromChips,
   packageInterval,
+  isAvailable,
   priceForSelection,
   PACKAGES,
   type Interval,
@@ -17,6 +18,11 @@ const MODE_LABEL: Record<Mode, string> = {
   hourly: "시간제",
   day: "Day 패키지",
   overnight: "Overnight 패키지",
+};
+
+const PKG_LABEL: Record<PackageKey, string> = {
+  day: "10:00–17:00",
+  overnight: "19:00–익일 08:00",
 };
 
 function fmtHM(d: Date): string {
@@ -37,6 +43,23 @@ function fmtMD(d: Date): string {
   }).format(d);
 }
 
+function readInitFromUrl(): { mode: Mode; dayIdx: number; party: number } {
+  const def = { mode: "hourly" as Mode, dayIdx: 0, party: 1 };
+  if (typeof window === "undefined") return def;
+  const p = new URLSearchParams(window.location.search);
+  const mode = p.get("mode");
+  const day = Number(p.get("day"));
+  const party = Number(p.get("party"));
+  return {
+    mode:
+      mode === "hourly" || mode === "day" || mode === "overnight"
+        ? mode
+        : def.mode,
+    dayIdx: day === 1 ? 1 : 0,
+    party: Number.isFinite(party) && party >= 1 ? Math.floor(party) : 1,
+  };
+}
+
 export interface BookingStepProps {
   roomId: string;
   roomName: string;
@@ -48,6 +71,8 @@ export interface BookingStepProps {
   dayStartsUtcMs: [number, number];
   /** bookings overlapping the two days (already filtered to this room) */
   bookings: { start: string; end: string }[];
+  /** injectable for tests; default Date.now() */
+  nowMs?: number;
 }
 
 export function BookingStep({
@@ -59,15 +84,22 @@ export function BookingStep({
   closeHour,
   dayStartsUtcMs,
   bookings,
+  nowMs,
 }: BookingStepProps) {
-  const [mode, setMode] = useState<Mode>("hourly");
-  const [dayIdx, setDayIdx] = useState(0);
+  const init = useMemo(readInitFromUrl, []);
+  const [mode, setMode] = useState<Mode>(init.mode);
+  const [dayIdx, setDayIdx] = useState(init.dayIdx);
   const [picked, setPicked] = useState<number[]>([]);
-  const [party, setParty] = useState(1);
+  const [party, setParty] = useState(init.party);
+  const now = nowMs ?? Date.now();
 
   const dayStart = dayStartsUtcMs[dayIdx];
   const bookedIntervals = useMemo<Interval[]>(
-    () => bookings.map((b) => ({ start: new Date(b.start), end: new Date(b.end) })),
+    () =>
+      bookings.map((b) => ({
+        start: new Date(b.start),
+        end: new Date(b.end),
+      })),
     [bookings],
   );
 
@@ -78,16 +110,33 @@ export function BookingStep({
         closeHour,
         dayStartUtcMs: dayStart,
         bookings: bookedIntervals,
+        nowMs: dayIdx === 0 ? now : undefined,
       }),
-    [openHour, closeHour, dayStart, bookedIntervals],
+    [openHour, closeHour, dayStart, bookedIntervals, dayIdx, now],
   );
 
-  const selection: Interval | null =
-    mode === "hourly"
-      ? selectionFromChips(picked.map((i) => slots[i]).filter(Boolean))
-      : packageInterval(mode, dayStart);
+  const packageBlocked = useMemo(() => {
+    const out = {} as Record<PackageKey, boolean>;
+    for (const key of Object.keys(PACKAGES) as PackageKey[]) {
+      const iv = packageInterval(key, dayStart);
+      out[key] =
+        iv.start.getTime() < now || !isAvailable(iv, bookedIntervals);
+    }
+    return out;
+  }, [dayStart, bookedIntervals, now]);
+
+  const selection: Interval | null = useMemo(() => {
+    if (mode === "hourly") {
+      return selectionFromChips(picked.map((i) => slots[i]).filter(Boolean));
+    }
+    if (packageBlocked[mode]) return null;
+    return packageInterval(mode, dayStart);
+  }, [mode, picked, slots, packageBlocked, dayStart]);
 
   const price = selection ? priceForSelection(selection, hourlyPrice) : 0;
+
+  const selStartIso = selection?.start.toISOString() ?? "";
+  const selEndIso = selection?.end.toISOString() ?? "";
 
   // URL-safe selection state (no full reload)
   useEffect(() => {
@@ -96,21 +145,38 @@ export function BookingStep({
     p.set("mode", mode);
     p.set("day", String(dayIdx));
     p.set("party", String(party));
-    if (selection) {
-      p.set("start", selection.start.toISOString());
-      p.set("end", selection.end.toISOString());
+    if (selStartIso) {
+      p.set("start", selStartIso);
+      p.set("end", selEndIso);
     }
     window.history.replaceState(null, "", `?${p.toString()}`);
-  }, [mode, dayIdx, party, selection, roomId]);
+  }, [mode, dayIdx, party, selStartIso, selEndIso, roomId]);
 
   function tapChip(i: number) {
     setPicked((prev) => {
-      if (prev.includes(i)) return prev.filter((x) => x !== i);
+      if (prev.includes(i)) {
+        // only edge chips may deselect; otherwise reset to that chip
+        if (i === Math.min(...prev) || i === Math.max(...prev)) {
+          return prev.filter((x) => x !== i);
+        }
+        return [i];
+      }
       if (prev.length === 0) return [i];
       const min = Math.min(...prev);
       const max = Math.max(...prev);
-      // extend from the edge, or restart
-      if (i === min - 1 || i === max + 1) return [...prev, i];
+      // extend only if the whole spanned range is selectable
+      if (i < min) {
+        const range = slots.slice(i, max + 1);
+        return range.every((s) => !s.taken)
+          ? [...prev, ...range.map((_, k) => i + k)]
+          : [i];
+      }
+      if (i > max) {
+        const range = slots.slice(min, i + 1);
+        return range.every((s) => !s.taken)
+          ? [...prev, ...range.map((_, k) => min + k)]
+          : [i];
+      }
       return [i];
     });
   }
@@ -128,24 +194,30 @@ export function BookingStep({
 
       {/* mode toggle: hourly / packages */}
       <div role="group" aria-label="예약 방식" className="flex gap-2">
-        {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={mode === m}
-            onClick={() => {
-              setMode(m);
-              setPicked([]);
-            }}
-            className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors ${
-              mode === m
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border bg-surface text-muted"
-            }`}
-          >
-            {MODE_LABEL[m]}
-          </button>
-        ))}
+        {(Object.keys(MODE_LABEL) as Mode[]).map((m) => {
+          const blocked = m !== "hourly" && packageBlocked[m];
+          return (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              disabled={blocked}
+              onClick={() => {
+                setMode(m);
+                setPicked([]);
+              }}
+              className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                blocked
+                  ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink"
+                  : mode === m
+                    ? "border-accent bg-accent-soft text-accent"
+                    : "border-border bg-surface text-muted"
+              }`}
+            >
+              {MODE_LABEL[m]}
+            </button>
+          );
+        })}
       </div>
 
       {/* today / tomorrow */}
@@ -159,13 +231,13 @@ export function BookingStep({
               setDayIdx(i);
               setPicked([]);
             }}
-            className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors ${
+            className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
               dayIdx === i
                 ? "border-accent bg-accent-soft text-accent"
                 : "border-border bg-surface text-muted"
             }`}
           >
-            {i === 0 ? "오늘" : "내일"} · {fmtMD(new Date(d + 9 * 3600_000))}
+            {i === 0 ? "오늘" : "내일"} · {fmtMD(new Date(d))}
           </button>
         ))}
       </div>
@@ -184,7 +256,7 @@ export function BookingStep({
                 disabled={s.taken}
                 aria-pressed={pickedSet.has(i)}
                 onClick={() => tapChip(i)}
-                className={`min-h-[44px] shrink-0 rounded-chip border px-3 text-[12px] font-medium transition-colors ${
+                className={`min-h-[44px] shrink-0 rounded-chip border px-3 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
                   s.taken
                     ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink line-through"
                     : pickedSet.has(i)
@@ -200,14 +272,25 @@ export function BookingStep({
       ) : (
         <section
           aria-label="패키지 시간"
-          className="rounded-card border border-slot-package-border bg-slot-package-bg p-4"
+          className={`rounded-card border p-4 ${
+            packageBlocked[mode]
+              ? "border-slot-conflict-border bg-slot-conflict-bg"
+              : "border-slot-package-border bg-slot-package-bg"
+          }`}
         >
-          <p className="text-[14px] font-medium text-slot-package-ink">
-            {MODE_LABEL[mode]} ·{" "}
-            {mode === "day" ? "10:00–17:00" : "19:00–익일 08:00"}
+          <p
+            className={`text-[14px] font-medium ${
+              packageBlocked[mode]
+                ? "text-slot-conflict-ink"
+                : "text-slot-package-ink"
+            }`}
+          >
+            {MODE_LABEL[mode]} · {PKG_LABEL[mode]}
           </p>
           <p className="mt-1 text-[12px] text-muted">
-            {PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지
+            {packageBlocked[mode]
+              ? "해당 시간대에 예약이 있어 선택할 수 없습니다"
+              : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지`}
           </p>
         </section>
       )}

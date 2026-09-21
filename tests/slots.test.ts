@@ -3,6 +3,8 @@ import {
   buildSlots,
   rangesOverlap,
   selectionFromChips,
+  packageInterval,
+  isAvailable,
   priceForSelection,
   PACKAGES,
   type Interval,
@@ -68,6 +70,31 @@ describe("PACKAGES", () => {
   it("Day = 10:00-17:00, Overnight = 19:00-next 08:00", () => {
     expect(PACKAGES.day).toEqual({ startHour: 10, endHour: 17, daySpan: 0 });
     expect(PACKAGES.overnight).toEqual({ startHour: 19, endHour: 8, daySpan: 1 });
+  });
+});
+
+describe("packageInterval + isAvailable", () => {
+  it("overnight spans into next day 08:00", () => {
+    const iv = packageInterval("overnight", day0);
+    expect(iv.start.getTime()).toBe(day0 + 19 * H);
+    expect(iv.end.getTime()).toBe(day0 + 32 * H);
+  });
+
+  it("package unavailable when a booking overlaps", () => {
+    const day = packageInterval("day", day0);
+    const clash: Interval[] = [
+      { start: new Date(day0 + 12 * H), end: new Date(day0 + 13 * H) },
+    ];
+    expect(isAvailable(day, clash)).toBe(false);
+    expect(isAvailable(day, [])).toBe(true);
+  });
+
+  it("overnight conflicts with early-morning next-day booking", () => {
+    const on = packageInterval("overnight", day0);
+    const earlyNextDay: Interval[] = [
+      { start: new Date(day0 + 26 * H), end: new Date(day0 + 28 * H) }, // 02:00–04:00 next day
+    ];
+    expect(isAvailable(on, earlyNextDay)).toBe(false);
   });
 });
 

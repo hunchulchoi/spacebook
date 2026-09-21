@@ -21,6 +21,24 @@
 
 ## 검증
 
-- `npm test` → 47/47 (slots 9 + booking-step 6 신규)
+- `npm test` → 53/53 (slots 9 + booking-step 6 신규)
 - dev `/book/<room>` → 토글/칩/스테퍼/요약바 렌더 확인
 - `tsc --noEmit`, `eslint` → clean
+
+## 3-에이전트 리뷰 반영
+
+- 🔴 패키지 overlap 게이트: Day/Overnight가 예약과 겹치거나 시작시각 경과 → 버튼 disabled + 충돌 안내
+- 중간 칩 해제 → 비연속 상태 방지(엣지만 해제, 아니면 단독 재선택); 칩 확장 시 taken 칩 가로지르면 거부
+- URL `?mode&day&party` 마운트 시 hydrate (`readInitFromUrl`)
+- 과거 슬롯 disable (`nowMs`, 오늘 탭만), 패키지 시작 경과 시 블록
+- `fmtMD` KST 이중 오프셋 제거; `priceForSelection` = duration×hourlyPrice
+- selection `useMemo`로 effect thrash 제거
+
+## 3-에이전트 리뷰 반영
+
+- 🔴 패키지 overlap 게이트: Day/Overnight가 예약과 겹치거나 시작시각 경과 → 버튼 disabled + 충돌 안내
+- 중간 칩 해제 → 비연속 상태 방지(엣지만 해제, 아니면 단독 재선택); 칩 확장 시 taken 칩 가로지르면 거부
+- URL `?mode&day&party` 마운트 시 hydrate (`readInitFromUrl`)
+- 과거 슬롯 disable (`nowMs`, 오늘 탭만), 패키지 시작 경과 시 블록
+- `fmtMD` KST 이중 오프셋 제거; `priceForSelection` = duration×hourlyPrice
+- selection `useMemo`로 effect thrash 제거

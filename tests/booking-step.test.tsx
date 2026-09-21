@@ -59,4 +59,41 @@ describe("BookingStep", () => {
       /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
     );
   });
+
+  it("disables Day package when its interval overlaps a booking", () => {
+    const clashing = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        bookings: [
+          {
+            start: new Date(d0 + 12 * H).toISOString(),
+            end: new Date(d0 + 13 * H).toISOString(),
+          },
+        ],
+      }),
+    );
+    // Day package button must be disabled (overlap with 12–13 booking)
+    const dayBtn = clashing.match(
+      /<button[^>]*>([^<]*Day 패키지[^<]*)<\/button>/,
+    );
+    expect(dayBtn?.[0]).toContain("disabled");
+  });
+
+  it("keeps package enabled when no overlap", () => {
+    const free = renderToStaticMarkup(
+      createElement(BookingStep, { ...props, bookings: [] }),
+    );
+    const dayBtn = free.match(/<button[^>]*>([^<]*Day 패키지[^<]*)<\/button>/);
+    expect(dayBtn?.[0]).not.toContain("disabled");
+  });
+
+  it("marks past slots taken via nowMs", () => {
+    const noon = d0 + 10.5 * H; // "now" mid-day
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, { ...props, bookings: [], nowMs: noon }),
+    );
+    // 09:00 chip should be disabled (past)
+    const nine = h.match(/<button[^>]*>09:00<\/button>/);
+    expect(nine?.[0]).toContain("disabled");
+  });
 });

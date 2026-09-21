@@ -22,12 +22,15 @@ export function buildSlots({
   dayStartUtcMs,
   bookings = [],
   stepMin = 30,
+  nowMs,
 }: {
   openHour: number;
   closeHour: number;
   dayStartUtcMs: number;
   bookings?: Interval[];
   stepMin?: number;
+  /** slots ending at/before this instant are disabled (past) */
+  nowMs?: number;
 }): Slot[] {
   const step = stepMin * 60_000;
   const out: Slot[] = [];
@@ -37,15 +40,18 @@ export function buildSlots({
     t += step
   ) {
     const end = t + step;
+    const past = nowMs !== undefined && end <= nowMs;
     out.push({
       start: new Date(t),
       end: new Date(end),
-      taken: bookings.some((b) =>
-        rangesOverlap(
-          { start: t, end },
-          { start: b.start.getTime(), end: b.end.getTime() },
+      taken:
+        past ||
+        bookings.some((b) =>
+          rangesOverlap(
+            { start: t, end },
+            { start: b.start.getTime(), end: b.end.getTime() },
+          ),
         ),
-      ),
     });
   }
   return out;
@@ -82,11 +88,23 @@ export function packageInterval(
   };
 }
 
-/** Price = billed half-hours × (hourlyPrice / 2). */
+/** A selection is bookable only if it overlaps no existing booking. */
+export function isAvailable(sel: Interval, bookings: Interval[]): boolean {
+  const s = sel.start.getTime();
+  const e = sel.end.getTime();
+  return !bookings.some((b) =>
+    rangesOverlap(
+      { start: s, end: e },
+      { start: b.start.getTime(), end: b.end.getTime() },
+    ),
+  );
+}
+
+/** Price = duration(h) × hourlyPrice, billed per 30-min unit. */
 export function priceForSelection(
   sel: Interval,
   hourlyPrice: number,
 ): number {
   const hours = (sel.end.getTime() - sel.start.getTime()) / 3600_000;
-  return Math.round(hours * 2) * Math.round(hourlyPrice / 2);
+  return Math.round(hours * hourlyPrice);
 }
