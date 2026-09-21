@@ -22,3 +22,14 @@ git push origin v0.x.y  # 또는 git push --tags
   태그(`v0.x.y+1`) 또는 리버트 커밋 + 새 태그로 처리한다.
 - 배포 전 `npm test` / `npm run build` 통과를 확인한다(배포 대상은 태그
   시점의 커밋이므로 태그 전에 검증 필수).
+
+## 트러블슈팅
+
+### `npm run build` 실패 — `Cannot find module 'playwright'`
+
+`scripts/screenshot-*.ts`가 `playwright`를 import하는데 `--no-save`로만
+설치돼 있으면 Portainer의 `npm ci`에서 빠져 `next build` 타입체크가
+실패한다(TS2307). devDependency로 선언돼 있어야 하며, 이미지 빌드에서는
+`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`로 브라우저 다운로드를 건너뛴다
+(Dockerfile deps 스테이지 참조). 로컬 재현: clean worktree에서
+`npm ci && npm run build`.
