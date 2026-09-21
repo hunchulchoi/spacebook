@@ -100,3 +100,11 @@ export async function uploadObject(
     : `${config.useSSL ? "https" : "http"}://${config.endPoint}${port}/${config.bucket}/${cleanKey}`;
   return { bucket: config.bucket, key: cleanKey, url: encodeURI(url) };
 }
+
+export async function deleteObject(
+  client: MinioClient,
+  config: StorageConfig,
+  key: string,
+): Promise<void> {
+  await client.removeObject(config.bucket, key.replace(/^\/+/, ""));
+}
