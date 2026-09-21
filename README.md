@@ -29,8 +29,13 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy on Vercel
+## Deploy (tag → Portainer)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+`v*` 태그 푸시 시 최신 태그가 배포되며, 배포 완료 후 Portainer가 스택을
+자동 재배포합니다. 커밋만으로는 배포되지 않습니다.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+git tag v0.x.y && git push origin v0.x.y
+```
+
+자세한 내용은 `docs/28-deployment.md` 참조.
