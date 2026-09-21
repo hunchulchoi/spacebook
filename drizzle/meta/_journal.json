@@ -78,6 +78,13 @@
       "when": 1789987405538,
       "tag": "0010_rooms_extra_fee",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1789989830631,
+      "tag": "0011_access_passes",
+      "breakpoints": true
     }
   ]
 }

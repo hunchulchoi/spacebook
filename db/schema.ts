@@ -151,3 +151,36 @@ export const slotBookings = pgTable(
     ),
   ],
 );
+
+/**
+ * Smart access pass (issue #21) — one per confirmed booking. The
+ * doorlock PIN is derived via HMAC(bookingId) so it is never stored;
+ * this table only tracks delivery state + resend audit.
+ */
+export const accessPasses = pgTable(
+  "access_passes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => slotBookings.id, { onDelete: "cascade" }),
+    /** delivery time = booking start − 30 min */
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    status: text("status").notNull().default("pending"), // pending|sent|failed
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    resendCount: integer("resend_count").notNull().default(0),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    updatedBy: text("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("access_passes_booking_uq").on(t.bookingId),
+    index("access_passes_due_idx").on(t.status, t.scheduledAt),
+    check(
+      "access_passes_status_valid",
+      sql`${t.status} IN ('pending', 'sent', 'failed')`,
+    ),
+  ],
+);

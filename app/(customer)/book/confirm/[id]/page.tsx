@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { createDb, schema } from "@/db";
+import { deliverDuePass, derivePin } from "@/lib/access-pass";
+import { AccessPassCard, type PassStatus } from "@/components/access-pass-card";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,6 +49,25 @@ export default async function ConfirmPage({
     .limit(1);
   if (!row || row.status !== "confirmed") notFound();
 
+  // 스케줄러가 없는 MVP — 페이지 렌더 시점에 due 패스를 lazy 발송한다.
+  await deliverDuePass(db, id);
+  const [pass] = await db
+    .select()
+    .from(schema.accessPasses)
+    .where(eq(schema.accessPasses.bookingId, id))
+    .limit(1);
+
+  const now = new Date();
+  const inWindow =
+    now.getTime() >= row.startAt.getTime() - 30 * 60_000 && now <= row.endAt;
+  const passStatus: PassStatus = !pass
+    ? "pending"
+    : pass.status === "sent" && now > row.endAt
+      ? "expired"
+      : (pass.status as PassStatus);
+  // PIN 평문은 발송 완료 + 유효 구간일 때만 내려보낸다.
+  const pin = pass?.status === "sent" && inWindow ? derivePin(id) : null;
+
   return (
     <div className="space-y-6">
       <div className="rounded-card border border-accent bg-accent-soft p-5 text-center">
@@ -85,6 +106,14 @@ export default async function ConfirmPage({
           </div>
         </dl>
       </section>
+
+      <AccessPassCard
+        bookingId={row.id}
+        status={passStatus}
+        scheduledAtLabel={pass ? fmtKST(pass.scheduledAt) : ""}
+        expiresAtLabel={fmtKST(row.endAt)}
+        pin={pin}
+      />
 
       <Link
         href="/book"

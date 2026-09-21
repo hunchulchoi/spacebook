@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { feeBreakdown, matchesPackageInterval } from "@/lib/pricing";
+import { ensureAccessPass } from "@/lib/access-pass";
 import type { PackageKey } from "@/lib/slots";
 import {
   validateCheckout,
@@ -138,19 +139,23 @@ export async function createBooking(
           idempotencyKey: input.idempotencyKey,
         })
         .returning({ id: schema.slotBookings.id });
+      // 출입 패스 예약 — 도어락 PIN은 입실 30분 전 발송 (issue #21)
+      await ensureAccessPass(tx, { id: inserted[0].id, startAt: start });
       return { ok: true, bookingId: inserted[0].id };
     });
   } catch (e) {
     const pg = pgError(e);
-    if (pg.code === "23P01") return { ok: false, code: "conflict" };
-    if (pg.code === "23505" && pg.constraint === "slot_bookings_idem_uq") {
-      // raced double-submit — fetch the winner
+    // raced double-submit — depending on commit timing the loser can see
+    // either the unique idempotency violation or the exclusion overlap;
+    // if a row already exists for this key, it was the winner
+    if (pg.code === "23505" || pg.code === "23P01") {
       const winner = await db
         .select({ id: schema.slotBookings.id })
         .from(schema.slotBookings)
         .where(eq(schema.slotBookings.idempotencyKey, input.idempotencyKey))
         .limit(1);
       if (winner[0]) return { ok: true, bookingId: winner[0].id };
+      if (pg.code === "23P01") return { ok: false, code: "conflict" };
     }
     return {
       ok: false,
