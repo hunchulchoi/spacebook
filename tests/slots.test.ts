@@ -1,0 +1,90 @@
+import { describe, it, expect } from "vitest";
+import {
+  buildSlots,
+  rangesOverlap,
+  selectionFromChips,
+  priceForSelection,
+  PACKAGES,
+  type Interval,
+} from "@/lib/slots";
+
+const H = 3600_000;
+const day0 = Date.UTC(2030, 0, 5, 0, 0, 0); // arbitrary UTC midnight
+
+describe("buildSlots", () => {
+  it("generates 30-min chips between open and close hour", () => {
+    const slots = buildSlots({ openHour: 9, closeHour: 12, dayStartUtcMs: day0 });
+    expect(slots).toHaveLength(6);
+    expect(slots[0].start.getTime()).toBe(day0 + 9 * H);
+    expect(slots[5].end.getTime()).toBe(day0 + 12 * H);
+  });
+
+  it("marks slots overlapping existing bookings as taken", () => {
+    const bookings: Interval[] = [
+      { start: new Date(day0 + 10 * H), end: new Date(day0 + 11 * H) },
+    ];
+    const slots = buildSlots({
+      openHour: 9,
+      closeHour: 12,
+      dayStartUtcMs: day0,
+      bookings,
+    });
+    expect(slots[2].taken).toBe(true); // 10:00-10:30
+    expect(slots[3].taken).toBe(true); // 10:30-11:00
+    expect(slots[0].taken).toBe(false);
+    expect(slots[4].taken).toBe(false);
+  });
+});
+
+describe("rangesOverlap", () => {
+  it("half-open: adjacent does not overlap, partial does", () => {
+    const a = { start: 0, end: 10 };
+    expect(rangesOverlap(a, { start: 10, end: 20 })).toBe(false);
+    expect(rangesOverlap(a, { start: 9, end: 11 })).toBe(true);
+  });
+});
+
+describe("selectionFromChips", () => {
+  const slots = buildSlots({ openHour: 9, closeHour: 12, dayStartUtcMs: day0 });
+
+  it("contiguous range merges into one interval", () => {
+    const sel = selectionFromChips([slots[0], slots[1], slots[2]]);
+    expect(sel).not.toBeNull();
+    expect(sel!.start.getTime()).toBe(day0 + 9 * H);
+    expect(sel!.end.getTime()).toBe(day0 + 10.5 * H);
+  });
+
+  it("rejects range containing a taken chip", () => {
+    const s1 = { ...slots[1], taken: true };
+    expect(selectionFromChips([slots[0], s1, slots[2]])).toBeNull();
+  });
+
+  it("returns null for empty selection", () => {
+    expect(selectionFromChips([])).toBeNull();
+  });
+});
+
+describe("PACKAGES", () => {
+  it("Day = 10:00-17:00, Overnight = 19:00-next 08:00", () => {
+    expect(PACKAGES.day).toEqual({ startHour: 10, endHour: 17, daySpan: 0 });
+    expect(PACKAGES.overnight).toEqual({ startHour: 19, endHour: 8, daySpan: 1 });
+  });
+});
+
+describe("priceForSelection", () => {
+  it("hourly: hours × hourlyPrice", () => {
+    const sel = {
+      start: new Date(day0 + 10 * H),
+      end: new Date(day0 + 13 * H),
+    };
+    expect(priceForSelection(sel, 15000)).toBe(45000);
+  });
+
+  it("bills per 30-min unit", () => {
+    const sel = {
+      start: new Date(day0 + 10 * H),
+      end: new Date(day0 + 10.5 * H),
+    };
+    expect(priceForSelection(sel, 15000)).toBe(7500);
+  });
+});
