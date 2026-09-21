@@ -150,6 +150,53 @@ run("moveBooking (DB)", () => {
     expect(res).toEqual({ ok: false, code: "invalid" });
   });
 
+  it("overnight ranges may end past close, up to next-day open", async () => {
+    const bk = await seedBooking("2031-07-09T10:00:00+09:00", "2031-07-09T11:00:00+09:00");
+    const ok = await moveBooking(db, {
+      bookingId: bk.id,
+      startAt: new Date("2031-07-09T19:00:00+09:00"),
+      endAt: new Date("2031-07-10T08:00:00+09:00"), // 익일 08:00 < open 09:00
+    });
+    expect(ok.ok).toBe(true);
+
+    const bk2 = await seedBooking("2031-07-09T13:00:00+09:00", "2031-07-09T14:00:00+09:00");
+    const bad = await moveBooking(db, {
+      bookingId: bk2.id,
+      startAt: new Date("2031-07-09T19:00:00+09:00"),
+      endAt: new Date("2031-07-10T10:00:00+09:00"), // past next-day open
+    });
+    expect(bad).toEqual({ ok: false, code: "invalid" });
+  });
+
+  it("reprice includes extra-person fee for party > base headcount", async () => {
+    const [bigRoom] = await db
+      .insert(schema.rooms)
+      .values({ branchId, name: "room-move-big", capacity: 8, hourlyPrice: 10000 })
+      .returning();
+    const bk = (
+      await db
+        .insert(schema.slotBookings)
+        .values({
+          branchId,
+          roomId: bigRoom.id,
+          startAt: new Date("2031-07-15T10:00:00+09:00"),
+          endAt: new Date("2031-07-15T11:00:00+09:00"),
+          status: "confirmed",
+          partySize: 6,
+          totalPrice: 50000,
+        })
+        .returning()
+    )[0];
+    const res = await moveBooking(db, {
+      bookingId: bk.id,
+      startAt: new Date("2031-07-15T14:00:00+09:00"),
+      endAt: new Date("2031-07-15T16:00:00+09:00"),
+    });
+    expect(res.ok).toBe(true);
+    // 2h×10000 + 2명×5000×2h + 보증금 30000 = 70000
+    if (res.ok) expect(res.totalPrice).toBe(70000);
+  });
+
   it("blocked slot keeps totalPrice 0 on move", async () => {
     const bk = await seedBooking("2031-07-08T10:00:00+09:00", "2031-07-08T11:00:00+09:00", "blocked");
     const res = await moveBooking(db, {

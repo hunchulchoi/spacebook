@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { refundRate } from "@/lib/refund";
+import { DEPOSIT_KRW } from "@/lib/pricing";
 
 export type CancelResult =
   | { ok: true; bookingId: string; refundRate: number; refundAmount: number }
@@ -41,7 +42,15 @@ export async function cancelBooking(
       bk.status === "blocked"
         ? 0
         : refundRate(bk.startAt.getTime(), now.getTime());
-    const amount = Math.round((bk.totalPrice * rate) / 100);
+    // totalPrice includes the refundable deposit — the tier applies to
+    // the rental portion only; the deposit is returned in full on
+    // cancellation (inspection only applies to completed stays).
+    const rental = Math.max(0, bk.totalPrice - DEPOSIT_KRW);
+    const amount =
+      bk.status === "blocked"
+        ? 0
+        : Math.round((rental * rate) / 100) +
+          Math.min(bk.totalPrice, DEPOSIT_KRW);
 
     await tx
       .update(schema.slotBookings)

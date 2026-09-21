@@ -37,6 +37,7 @@ run("cancelBooking (DB)", () => {
     await client.end();
   });
 
+  // realistic total: 2h × 10,000 rental + 30,000 refundable deposit
   const seed = async (s: string, e: string, status = "confirmed") =>
     (
       await db
@@ -48,7 +49,7 @@ run("cancelBooking (DB)", () => {
           endAt: new Date(e),
           status,
           partySize: 2,
-          totalPrice: 20000,
+          totalPrice: 50000,
         })
         .returning()
     )[0];
@@ -59,7 +60,7 @@ run("cancelBooking (DB)", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.refundRate).toBe(100); // far future
-      expect(res.refundAmount).toBe(20000);
+      expect(res.refundAmount).toBe(50000); // rental 20000 + deposit 30000
       const [row] = await db
         .select()
         .from(schema.slotBookings)
@@ -68,7 +69,7 @@ run("cancelBooking (DB)", () => {
       expect(row.updatedBy).toBe("admin-t");
       expect(row.updatedAt).not.toBeNull();
       expect(row.refundRate).toBe(100); // tier persisted
-      expect(row.refundAmount).toBe(20000);
+      expect(row.refundAmount).toBe(50000);
     }
   });
 
@@ -80,7 +81,8 @@ run("cancelBooking (DB)", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.refundRate).toBe(50);
-      expect(res.refundAmount).toBe(10000);
+      // rental 20000 × 50% + deposit 30000 in full
+      expect(res.refundAmount).toBe(40000);
       const [row] = await db
         .select()
         .from(schema.slotBookings)
@@ -110,7 +112,11 @@ run("cancelBooking (DB)", () => {
       now: new Date("2031-07-16T10:30:00+09:00"),
     });
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.refundRate).toBe(0);
+    if (res.ok) {
+      expect(res.refundRate).toBe(0);
+      // 0% tier still returns the refundable deposit
+      expect(res.refundAmount).toBe(30000);
+    }
   });
 
   it("concurrent cancels: exactly one succeeds", async () => {

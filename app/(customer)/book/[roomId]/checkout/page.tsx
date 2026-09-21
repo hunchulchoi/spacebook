@@ -32,7 +32,17 @@ export default async function CheckoutPage({
   const mode = rawMode as PriceMode;
   const s = Date.parse(start);
   const e = Date.parse(end);
-  if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) notFound();
+  // same slot rules validateCheckout enforces at submit — reject early
+  if (
+    !Number.isFinite(s) ||
+    !Number.isFinite(e) ||
+    e <= s ||
+    s % (30 * 60_000) !== 0 ||
+    e % (30 * 60_000) !== 0 ||
+    e - s > 24 * 3600_000
+  ) {
+    notFound();
+  }
   if (!Number.isInteger(party) || party < 1) notFound();
 
   const db = createDb();

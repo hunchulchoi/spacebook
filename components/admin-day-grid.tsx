@@ -20,7 +20,11 @@ import {
   FOCUS_BOOKING_EVENT,
 } from "@/lib/notify";
 import { refundRate } from "@/lib/refund";
-import { feeBreakdown } from "@/lib/pricing";
+import {
+  feeBreakdown,
+  matchesPackageInterval,
+  DEPOSIT_KRW,
+} from "@/lib/pricing";
 import {
   moveBookingAction,
   cancelBookingAction,
@@ -131,7 +135,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     startMs: number;
     endMs: number;
     hourlyPrice: number;
-    capacity: number;
+    capacity?: number;
     extraFeePerHour?: number;
   } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
@@ -306,7 +310,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         startMs: p[0],
         endMs: p[1],
         hourlyPrice: room?.hourlyPrice ?? 0,
-        capacity: room?.capacity ?? 0,
+        capacity: room?.capacity || undefined,
         extraFeePerHour: room?.extraPersonFeeHourly,
       });
     };
@@ -697,6 +701,22 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   {fmtHM(confirmMove.startMs)}–{fmtHM(confirmMove.endMs)}
                 </dd>
               </div>
+              {confirmMove.booking.status !== "blocked" &&
+                (matchesPackageInterval(
+                  "day",
+                  confirmMove.booking.start,
+                  confirmMove.booking.end,
+                ) ||
+                  matchesPackageInterval(
+                    "overnight",
+                    confirmMove.booking.start,
+                    confirmMove.booking.end,
+                  )) && (
+                  <p className="rounded-chip border border-slot-inuse-border bg-slot-inuse-bg px-3 py-2 text-[12px] text-slot-inuse-ink">
+                    패키지 예약입니다 — 시간 변경 시 시간제 요금으로
+                    재계산됩니다
+                  </p>
+                )}
               {confirmMove.booking.status !== "blocked" && (
                 <div className="flex justify-between border-t border-border pt-2">
                   <dt className="text-muted">변경 금액</dt>
@@ -766,9 +786,13 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           const rate = isBlock
             ? (0 as const)
             : refundRate(cancelTarget.start.getTime(), Date.now());
-          const amount = Math.round(
-            (cancelTarget.totalPrice * rate) / 100,
-          );
+          // deposit is refunded in full — tier applies to rental only
+          const amount = isBlock
+            ? 0
+            : Math.round(
+                (Math.max(0, cancelTarget.totalPrice - DEPOSIT_KRW) * rate) /
+                  100,
+              ) + Math.min(cancelTarget.totalPrice, DEPOSIT_KRW);
           return (
             <>
               <div

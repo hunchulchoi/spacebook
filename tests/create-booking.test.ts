@@ -199,6 +199,52 @@ run("createBooking (DB)", () => {
     }
   });
 
+  it("overnight package at its exact interval stores the flat price", async () => {
+    const res = await createBooking(
+      db,
+      input({
+        mode: "overnight",
+        startAt: "2031-03-07T19:00:00+09:00",
+        endAt: "2031-03-08T08:00:00+09:00",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const [row] = await db
+        .select({ totalPrice: schema.slotBookings.totalPrice })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, res.bookingId));
+      // 150,000 flat + 30,000 deposit
+      expect(row.totalPrice).toBe(180000);
+    }
+  });
+
+  it("package with extra headcount bills per package duration", async () => {
+    const [big] = await db
+      .insert(schema.rooms)
+      .values({ branchId, name: "room-pkg", capacity: 8, hourlyPrice: 20000 })
+      .returning();
+    const res = await createBooking(
+      db,
+      input({
+        roomId: big.id,
+        mode: "day",
+        partySize: 6,
+        startAt: "2031-03-08T10:00:00+09:00",
+        endAt: "2031-03-08T17:00:00+09:00",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const [row] = await db
+        .select({ totalPrice: schema.slotBookings.totalPrice })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, res.bookingId));
+      // 120,000 flat + 2명×5000×7h=70,000 + 30,000 = 220,000
+      expect(row.totalPrice).toBe(220000);
+    }
+  });
+
   it("package mode on a non-package interval is rejected", async () => {
     const res = await createBooking(
       db,

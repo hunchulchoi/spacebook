@@ -71,14 +71,17 @@ export async function moveBooking(
         .where(eq(schema.rooms.id, bk.roomId));
       if (!room) return { ok: false, code: "not_found" };
 
-      // target must fit inside the branch's business hours (KST day of start)
+      // target must fit inside the branch's business hours (KST day of
+      // start). Overnight bookings legitimately run past close into the
+      // next morning — allow an end up to next-day open hour.
       const KST = 9 * 3600_000;
       const DAY = 24 * 3600_000;
       const kstDayUtc = Math.floor((s + KST) / DAY) * DAY - KST;
-      if (
-        s < kstDayUtc + room.openHour * 3600_000 ||
-        e > kstDayUtc + room.closeHour * 3600_000
-      ) {
+      const endCap =
+        e > kstDayUtc + DAY
+          ? kstDayUtc + (24 + room.openHour) * 3600_000
+          : kstDayUtc + room.closeHour * 3600_000;
+      if (s < kstDayUtc + room.openHour * 3600_000 || e > endCap) {
         return { ok: false, code: "invalid" };
       }
 
@@ -98,8 +101,9 @@ export async function moveBooking(
       if (overlap.length > 0) return { ok: false, code: "conflict" };
 
       // Same fee model as checkout — stored totalPrice is the paid
-      // total. Admin moves always reprice hourly (a moved package
-      // loses its flat rate — documented in docs/21).
+      // total. Admin moves always reprice hourly: a moved/resize
+      // package no longer matches its fixed interval, so the flat
+      // rate cannot hold. The admin confirm dialog warns about this.
       const totalPrice =
         bk.status === "blocked"
           ? 0

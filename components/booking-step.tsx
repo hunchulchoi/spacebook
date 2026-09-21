@@ -12,7 +12,7 @@ import {
   type Interval,
   type PackageKey,
 } from "@/lib/slots";
-import { feeBreakdown } from "@/lib/pricing";
+import { feeBreakdown, PACKAGE_PRICE } from "@/lib/pricing";
 
 type Mode = "hourly" | PackageKey;
 
@@ -25,6 +25,11 @@ const MODE_LABEL: Record<Mode, string> = {
 const PKG_LABEL: Record<PackageKey, string> = {
   day: "10:00–17:00",
   overnight: "19:00–익일 08:00",
+};
+
+const PKG_HOURS: Record<PackageKey, string> = {
+  day: "7시간",
+  overnight: "13시간",
 };
 
 function fmtHM(d: Date): string {
@@ -45,27 +50,38 @@ function fmtMD(d: Date): string {
   }).format(d);
 }
 
-function readInitFromUrl(): { mode: Mode; dayIdx: number; party: number } {
-  const def = { mode: "hourly" as Mode, dayIdx: 0, party: 1 };
+function readInitFromUrl(): {
+  mode: Mode;
+  dayIdx: number;
+  party: number | null;
+} {
+  const def = { mode: "hourly" as Mode, dayIdx: 0, party: null };
   if (typeof window === "undefined") return def;
   const p = new URLSearchParams(window.location.search);
   const mode = p.get("mode");
   const day = Number(p.get("day"));
-  const party = Number(p.get("party"));
+  const partyRaw = p.get("party");
+  const party = Number(partyRaw);
   return {
     mode:
       mode === "hourly" || mode === "day" || mode === "overnight"
         ? mode
         : def.mode,
     dayIdx: day === 1 ? 1 : 0,
-    party: Number.isFinite(party) && party >= 1 ? Math.floor(party) : 1,
+    // absent param → null (component default applies)
+    party:
+      partyRaw === null
+        ? null
+        : Number.isFinite(party) && party >= 1
+          ? Math.floor(party)
+          : 1,
   };
 }
 
 // URL init must run post-mount — reading window.location during render
 // makes the client tree differ from the SSR tree (hydration mismatch).
 function useUrlInit(
-  apply: (v: { mode: Mode; dayIdx: number; party: number }) => void,
+  apply: (v: { mode: Mode; dayIdx: number; party: number | null }) => void,
 ) {
   useEffect(() => {
     apply(readInitFromUrl());
@@ -105,11 +121,12 @@ export function BookingStep({
   const [mode, setMode] = useState<Mode>("hourly");
   const [dayIdx, setDayIdx] = useState(0);
   const [picked, setPicked] = useState<number[]>([]);
-  const [party, setParty] = useState(1);
+  // spec default: 기준 4인 counter (clamped to capacity)
+  const [party, setParty] = useState(() => Math.min(4, capacity));
   useUrlInit((v) => {
     setMode(v.mode);
     setDayIdx(v.dayIdx);
-    setParty(Math.min(Math.max(1, v.party), capacity));
+    if (v.party !== null) setParty(Math.min(v.party, capacity));
   });
   const now = nowMs ?? Date.now();
 
@@ -290,12 +307,13 @@ export function BookingStep({
                 : "text-slot-package-ink"
             }`}
           >
-            {MODE_LABEL[mode]} · {PKG_LABEL[mode]}
+            {MODE_LABEL[mode]} · {PKG_LABEL[mode]} ·{" "}
+            {PACKAGE_PRICE[mode as PackageKey].toLocaleString("ko-KR")}원
           </p>
           <p className="mt-1 text-[12px] text-muted">
             {packageBlocked[mode]
               ? "해당 시간대에 예약이 있어 선택할 수 없습니다"
-              : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지`}
+              : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지 · ${PKG_HOURS[mode as PackageKey]}`}
           </p>
         </section>
       )}
