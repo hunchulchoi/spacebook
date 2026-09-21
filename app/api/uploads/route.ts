@@ -8,12 +8,21 @@ import { handleUpload, isDeletableKey } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
+/** Max request size: largest kind limit + multipart overhead. */
+const MAX_REQUEST_BYTES = 24 * 1024 * 1024;
+
 /**
  * POST /api/uploads — server-proxy upload to MinIO.
  * multipart/form-data: kind=room-image|ledger-csv, file=<binary>
  * Returns { bucket, key, url }.
  */
 export async function POST(req: Request) {
+  // Pre-parse guard: req.formData() buffers the whole body, so reject
+  // oversized requests on Content-Length before consuming them.
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > MAX_REQUEST_BYTES) {
+    return NextResponse.json({ error: "request too large" }, { status: 413 });
+  }
   let form: FormData;
   try {
     form = await req.formData();

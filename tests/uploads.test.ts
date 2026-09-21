@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   UPLOAD_KINDS,
   validateUpload,
+  sniffContent,
   buildObjectKey,
   isDeletableKey,
   handleUpload,
@@ -13,6 +14,10 @@ import {
   storageConfigFromEnv,
   type StorageConfig,
 } from "@/lib/storage";
+
+// Minimal valid JPEG magic bytes for content sniffing.
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const cfg: StorageConfig = {
   endPoint: "minio.local",
@@ -39,7 +44,7 @@ function fakeClient() {
   };
 }
 
-function form(fileParts?: { name: string; type: string; data: string }, kind = "room-image") {
+function form(fileParts?: { name: string; type: string; data: string | Uint8Array<ArrayBuffer> }, kind = "room-image") {
   const fd = new FormData();
   fd.set("kind", kind);
   if (fileParts) {
@@ -75,6 +80,13 @@ describe("validateUpload", () => {
     expect(
       validateUpload("ledger-csv", over, "text/csv"),
     ).toBeNull(); // csv cap is larger
+    expect(
+      validateUpload(
+        "ledger-csv",
+        UPLOAD_KINDS["ledger-csv"].maxBytes + 1,
+        "text/csv",
+      ),
+    ).toMatch(/size/i);
   });
 
   it("rejects empty files", () => {
@@ -102,6 +114,16 @@ describe("buildObjectKey", () => {
     expect(k).not.toContain("..");
   });
 
+  it("drops extensions not whitelisted for the kind", () => {
+    expect(buildObjectKey("room-image", "exploit.html")).not.toMatch(
+      /\.html$/,
+    );
+    expect(buildObjectKey("room-image", "exploit.html")).not.toMatch(
+      /\.[a-z]+$/,
+    );
+    expect(buildObjectKey("ledger-csv", "a.png")).not.toMatch(/\.png$/);
+  });
+
   it("keeps keys unique", () => {
     expect(buildObjectKey("ledger-csv", "a.csv")).not.toBe(
       buildObjectKey("ledger-csv", "a.csv"),
@@ -110,13 +132,56 @@ describe("buildObjectKey", () => {
 });
 
 describe("isDeletableKey", () => {
-  it("allows keys under known prefixes only", () => {
-    expect(isDeletableKey("rooms/abc.jpg")).toBe(true);
-    expect(isDeletableKey("imports/abc.csv")).toBe(true);
+  const issued =
+    "rooms/550e8400-e29b-41d4-a716-446655440000-photo.jpg";
+  const issuedCsv =
+    "imports/550e8400-e29b-41d4-a716-446655440000-ledger.csv";
+
+  it("allows only keys this app issued (prefix + uuid + name)", () => {
+    expect(isDeletableKey(issued)).toBe(true);
+    expect(isDeletableKey(issuedCsv)).toBe(true);
     expect(isDeletableKey("../secret")).toBe(false);
     expect(isDeletableKey("rooms/../../x")).toBe(false);
     expect(isDeletableKey("other/x.jpg")).toBe(false);
     expect(isDeletableKey("")).toBe(false);
+  });
+
+  it("rejects prefix roots and non-uuid keys under known prefixes", () => {
+    expect(isDeletableKey("rooms/")).toBe(false);
+    expect(isDeletableKey("imports/")).toBe(false);
+    expect(isDeletableKey("rooms/abc.jpg")).toBe(false);
+    expect(isDeletableKey("rooms/not-a-uuid-x.jpg")).toBe(false);
+  });
+
+  it("accepts keys produced by buildObjectKey", () => {
+    expect(isDeletableKey(buildObjectKey("room-image", "p.png"))).toBe(true);
+    expect(isDeletableKey(buildObjectKey("ledger-csv", "l.csv"))).toBe(true);
+  });
+});
+
+describe("sniffContent", () => {
+  it("accepts real jpeg/png magic bytes", () => {
+    expect(sniffContent("room-image", Buffer.from(JPEG))).toBeNull();
+    expect(sniffContent("room-image", Buffer.from(PNG))).toBeNull();
+    expect(
+      sniffContent("room-image", Buffer.from("RIFF\x00\x00\x00\x00WEBPxx")),
+    ).toBeNull();
+  });
+
+  it("rejects text masquerading as an image", () => {
+    expect(sniffContent("room-image", Buffer.from("<html>"))).toMatch(
+      /not a valid/i,
+    );
+  });
+
+  it("rejects binary/non-UTF-8 csv payloads", () => {
+    expect(sniffContent("ledger-csv", Buffer.from("a,b\n1,2\n"))).toBeNull();
+    expect(
+      sniffContent("ledger-csv", Buffer.from([0x00, 0x01, 0x02])),
+    ).toMatch(/NUL/);
+    expect(
+      sniffContent("ledger-csv", Buffer.from([0xff, 0xfe, 0x61])),
+    ).toMatch(/UTF-8/);
   });
 });
 
@@ -129,7 +194,7 @@ describe("handleUpload", () => {
   it("uploads a valid file and returns the object URL", async () => {
     const client = fakeClient();
     const res = await handleUpload(
-      form({ name: "room.jpg", type: "image/jpeg", data: "img" }),
+      form({ name: "room.jpg", type: "image/jpeg", data: JPEG }),
       deps(client),
     );
     expect(res.status).toBe(200);
@@ -154,6 +219,17 @@ describe("handleUpload", () => {
     expect(res.status).toBe(400);
     expect(client.calls.length).toBe(0);
   });
+
+  it("rejects payloads whose bytes don't match the declared type", async () => {
+    const client = fakeClient();
+    const res = await handleUpload(
+      form({ name: "fake.jpg", type: "image/jpeg", data: "not an image" }),
+      deps(client),
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/not a valid/i);
+    expect(client.calls.length).toBe(0);
+  });
 });
 
 describe("deleteObject", () => {
@@ -164,6 +240,41 @@ describe("deleteObject", () => {
       method: "removeObject",
       args: ["spacebook", "rooms/abc.jpg"],
     });
+  });
+});
+
+describe("route handlers", () => {
+  it("POST rejects oversized requests before parsing the body", async () => {
+    const { POST } = await import("@/app/api/uploads/route");
+    const req = new Request("http://x/api/uploads", {
+      method: "POST",
+      headers: { "content-length": String(25 * 1024 * 1024) },
+      body: new Uint8Array(16),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+  });
+
+  it("POST rejects non-multipart bodies", async () => {
+    const { POST } = await import("@/app/api/uploads/route");
+    const res = await POST(
+      new Request("http://x/api/uploads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("DELETE refuses keys outside upload prefixes", async () => {
+    const { DELETE } = await import("@/app/api/uploads/route");
+    for (const key of ["../etc/passwd", "other/x.jpg", ""]) {
+      const res = await DELETE(
+        new Request(`http://x/api/uploads?key=${encodeURIComponent(key)}`),
+      );
+      expect(res.status).toBe(400);
+    }
   });
 });
 
@@ -179,7 +290,7 @@ try {
 const runMinio = envReady ? describe : describe.skip;
 
 runMinio("uploads against real MinIO", () => {
-  it("uploads then deletes an object (AC round-trip)", async () => {
+  it("uploads, reads back, then deletes an object (AC round-trip)", async () => {
     const config = storageConfigFromEnv();
     const client = createStorageClient(config);
     const fd = new FormData();
@@ -190,12 +301,17 @@ runMinio("uploads against real MinIO", () => {
     );
     const res = await handleUpload(fd, { client, config });
     expect(res.status).toBe(200);
-    expect(res.body.url).toContain(res.body.key as string);
+    const key = res.body.key as string;
 
-    await client.statObject(config.bucket, res.body.key as string); // exists
-    await deleteObject(client, config, res.body.key as string);
-    await expect(
-      client.statObject(config.bucket, res.body.key as string),
-    ).rejects.toThrow();
+    try {
+      // Object is stored and retrievable via presigned GET.
+      const getUrl = await client.presignedGetObject(config.bucket, key, 60);
+      const body = await (await fetch(getUrl)).text();
+      expect(body).toBe("a,b\n1,2\n");
+      await client.statObject(config.bucket, key);
+    } finally {
+      await deleteObject(client, config, key);
+    }
+    await expect(client.statObject(config.bucket, key)).rejects.toThrow();
   });
 });

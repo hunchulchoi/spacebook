@@ -43,20 +43,28 @@ export function storageConfigFromEnv(
     accessKey,
     secretKey,
     bucket,
-    publicUrl: env.S3_PUBLIC_URL,
+    publicUrl: env.MINIO_PUBLIC_URL ?? env.S3_PUBLIC_URL,
   };
 }
 
+const globalForStorage = globalThis as unknown as {
+  __spacebookMinio?: MinioClient;
+};
+
+/** Memoized so route handlers reuse the HTTP connection pool. */
 export function createStorageClient(
   config: StorageConfig = storageConfigFromEnv(),
 ): MinioClient {
-  return new MinioClient({
-    endPoint: config.endPoint,
-    port: config.port,
-    useSSL: config.useSSL,
-    accessKey: config.accessKey,
-    secretKey: config.secretKey,
-  });
+  if (!globalForStorage.__spacebookMinio) {
+    globalForStorage.__spacebookMinio = new MinioClient({
+      endPoint: config.endPoint,
+      port: config.port,
+      useSSL: config.useSSL,
+      accessKey: config.accessKey,
+      secretKey: config.secretKey,
+    });
+  }
+  return globalForStorage.__spacebookMinio;
 }
 
 export async function ensureBucket(
