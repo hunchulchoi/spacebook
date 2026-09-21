@@ -13,6 +13,25 @@ import {
   verifyLookupCode,
 } from "@/lib/lookup";
 
+describe("server action input guards", () => {
+  it("rejects non-string payloads without touching the DB", async () => {
+    const { requestCode, verifyCode } = await import(
+      "@/app/(customer)/book/lookup/actions"
+    );
+    await expect(requestCode(123 as never)).resolves.toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
+    await expect(verifyCode(null as never, "123456")).resolves.toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
+    await expect(verifyCode("01012345678", {} as never)).resolves.toMatchObject(
+      { ok: false, code: "invalid" },
+    );
+  });
+});
+
 describe("generateCode / hashCode", () => {
   it("generates a 6-digit numeric code", () => {
     for (let i = 0; i < 50; i++) {
@@ -128,6 +147,36 @@ run("lookup codes (DB)", () => {
     expect(again).toMatchObject({ ok: false, code: "invalid" });
   });
 
+  it("a newer code supersedes earlier unused ones", async () => {
+    const p = "01011112222";
+    const a = await requestLookupCode(db, p);
+    const b = await requestLookupCode(db, p, { bypassCooldown: true });
+    expect(a.ok && b.ok).toBe(true);
+
+    // A is dead the moment B is issued — even before B is used.
+    const useA = await verifyLookupCode(db, p, a.ok ? a.devCode : "");
+    expect(useA).toMatchObject({ ok: false, code: "invalid" });
+
+    const useB = await verifyLookupCode(db, p, b.ok ? b.devCode : "");
+    expect(useB.ok).toBe(true);
+    await db.delete(schema.lookupCodes).where(eq(schema.lookupCodes.phone, p));
+  });
+
+  it("concurrent resends serialize — at most one issues a code", async () => {
+    const p = "01022223333";
+    const [r1, r2] = await Promise.all([
+      requestLookupCode(db, p),
+      requestLookupCode(db, p),
+    ]);
+    const oks = [r1, r2].filter((r) => r.ok);
+    const cooldowns = [r1, r2].filter(
+      (r) => !r.ok && r.code === "cooldown",
+    );
+    expect(oks).toHaveLength(1);
+    expect(cooldowns).toHaveLength(1);
+    await db.delete(schema.lookupCodes).where(eq(schema.lookupCodes.phone, p));
+  });
+
   it("verify returns the matching booking fields", async () => {
     const req = await requestLookupCode(db, phone, { bypassCooldown: true });
     expect(req.ok).toBe(true);
@@ -161,14 +210,16 @@ run("lookup codes (DB)", () => {
       .where(eq(schema.lookupCodes.phone, phone3));
   });
 
-  it("locks after MAX_ATTEMPTS wrong tries", async () => {
+  it("locks after MAX_ATTEMPTS wrong tries — even the real code fails", async () => {
     const phone4 = "01033332222";
     const req = await requestLookupCode(db, phone4);
-    const wrong = (req.ok ? req.devCode : "") === "000000" ? "000001" : "000000";
+    const real = req.ok ? req.devCode : "";
+    const wrong = real === "000000" ? "000001" : "000000";
     for (let i = 0; i < MAX_ATTEMPTS; i++) {
       await verifyLookupCode(db, phone4, wrong);
     }
-    const res = await verifyLookupCode(db, phone4, "000000");
+    // Lockout blocks the correct code too.
+    const res = await verifyLookupCode(db, phone4, real);
     expect(res).toMatchObject({ ok: false, code: "invalid" });
     const [rec] = await db
       .select()
@@ -178,6 +229,26 @@ run("lookup codes (DB)", () => {
     await db
       .delete(schema.lookupCodes)
       .where(eq(schema.lookupCodes.phone, phone4));
+  });
+
+  it("a parallel burst of wrong codes can't exceed MAX_ATTEMPTS", async () => {
+    const p = "01088889999";
+    const req = await requestLookupCode(db, p);
+    const real = req.ok ? req.devCode : "";
+    // Distinct wrong guesses, all fired concurrently — none equals real.
+    const wrongs = Array.from({ length: 10 }, (_, i) =>
+      String((Number(real) + i + 1) % 1_000_000).padStart(6, "0"),
+    );
+    const results = await Promise.all(
+      wrongs.map((w) => verifyLookupCode(db, p, w)),
+    );
+    expect(results.every((r) => !r.ok)).toBe(true);
+    const [rec] = await db
+      .select()
+      .from(schema.lookupCodes)
+      .where(eq(schema.lookupCodes.phone, p));
+    expect(rec.attempts).toBeLessThanOrEqual(MAX_ATTEMPTS);
+    await db.delete(schema.lookupCodes).where(eq(schema.lookupCodes.phone, p));
   });
 
   it("rejects malformed phone numbers", async () => {

@@ -1,4 +1,4 @@
-import { createHash, randomInt } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { normalizePhone } from "@/lib/checkout";
@@ -13,9 +13,22 @@ export function generateCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
-/** Hash binds the code to the phone — a leaked hash opens nothing else. */
+/**
+ * HMAC with a server secret — a six-digit code has only 1M values, so a
+ * plain SHA-256 next to the phone would be brute-forceable offline if
+ * the table leaked. Configure LOOKUP_CODE_SECRET in production.
+ */
 export function hashCode(phone: string, code: string): string {
-  return createHash("sha256").update(`${phone}:${code}`).digest("hex");
+  const secret = process.env.LOOKUP_CODE_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("LOOKUP_CODE_SECRET is not set");
+    }
+    return createHmac("sha256", "spacebook-lookup-dev-secret")
+      .update(`${phone}:${code}`)
+      .digest("hex");
+  }
+  return createHmac("sha256", secret).update(`${phone}:${code}`).digest("hex");
 }
 
 export type RequestCodeResult =
@@ -36,33 +49,53 @@ export async function requestLookupCode(
   const phone = normalizePhone(rawPhone);
   if (!PHONE_RE.test(phone)) return { ok: false, code: "invalid" };
   const now = opts.now ?? new Date();
+  const code = generateCode();
 
-  if (!opts.bypassCooldown) {
-    const [latest] = await db
-      .select({ createdAt: schema.lookupCodes.createdAt })
-      .from(schema.lookupCodes)
-      .where(eq(schema.lookupCodes.phone, phone))
-      .orderBy(desc(schema.lookupCodes.createdAt))
-      .limit(1);
-    if (latest) {
-      const waitMs = RESEND_COOLDOWN_MS - (now.getTime() - latest.createdAt.getTime());
-      if (waitMs > 0) {
-        return {
-          ok: false,
-          code: "cooldown",
-          retryAfterSec: Math.ceil(waitMs / 1000),
-        };
+  // Advisory lock serializes per-phone issuance so the cooldown check
+  // and the insert are atomic — concurrent resends can't both pass.
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${phone}))`,
+    );
+
+    if (!opts.bypassCooldown) {
+      const [latest] = await tx
+        .select({ createdAt: schema.lookupCodes.createdAt })
+        .from(schema.lookupCodes)
+        .where(eq(schema.lookupCodes.phone, phone))
+        .orderBy(desc(schema.lookupCodes.createdAt))
+        .limit(1);
+      if (latest) {
+        const waitMs =
+          RESEND_COOLDOWN_MS - (now.getTime() - latest.createdAt.getTime());
+        if (waitMs > 0) {
+          return {
+            ok: false as const,
+            code: "cooldown" as const,
+            retryAfterSec: Math.ceil(waitMs / 1000),
+          };
+        }
       }
     }
-  }
 
-  const code = generateCode();
-  await db.insert(schema.lookupCodes).values({
-    phone,
-    codeHash: hashCode(phone, code),
-    expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+    // Supersede earlier unused codes — only the newest may verify.
+    await tx
+      .update(schema.lookupCodes)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(schema.lookupCodes.phone, phone),
+          isNull(schema.lookupCodes.usedAt),
+        ),
+      );
+
+    await tx.insert(schema.lookupCodes).values({
+      phone,
+      codeHash: hashCode(phone, code),
+      expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+    });
+    return { ok: true as const, devCode: code };
   });
-  return { ok: true, devCode: code };
 }
 
 export interface LookupBooking {
@@ -79,12 +112,17 @@ export interface LookupBooking {
 
 export type VerifyCodeResult =
   | { ok: true; bookings: LookupBooking[] }
-  | { ok: false; code: "invalid"; attemptsLeft?: number };
+  | { ok: false; code: "invalid" };
 
 /**
- * Verifies phone + 6-digit code. Failures are all `invalid` —
- * unknown phone, expired, used, locked, or wrong code are
- * indistinguishable to the caller. Single-use: success marks usedAt.
+ * Verifies phone + 6-digit code. Failures are all `invalid` with no
+ * extra fields — unknown phone, expired, used, locked, or wrong code
+ * are indistinguishable to the caller (attempt counts would be an
+ * oracle for "a live code exists for this phone"). Single-use.
+ *
+ * The whole check runs under a per-phone advisory lock: without it,
+ * N parallel requests could all read attempts=0 and each test a hash,
+ * bypassing MAX_ATTEMPTS.
  */
 export async function verifyLookupCode(
   db: Db,
@@ -98,49 +136,57 @@ export async function verifyLookupCode(
     return { ok: false, code: "invalid" };
   }
 
-  const [rec] = await db
-    .select()
-    .from(schema.lookupCodes)
-    .where(
-      and(
-        eq(schema.lookupCodes.phone, phone),
-        isNull(schema.lookupCodes.usedAt),
-        gt(schema.lookupCodes.expiresAt, now),
-      ),
-    )
-    .orderBy(desc(schema.lookupCodes.createdAt))
-    .limit(1);
+  const verified = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${phone}))`,
+    );
 
-  if (!rec || rec.attempts >= MAX_ATTEMPTS) {
-    return { ok: false, code: "invalid" };
-  }
+    const [rec] = await tx
+      .select()
+      .from(schema.lookupCodes)
+      .where(
+        and(
+          eq(schema.lookupCodes.phone, phone),
+          isNull(schema.lookupCodes.usedAt),
+          gt(schema.lookupCodes.expiresAt, now),
+        ),
+      )
+      .orderBy(desc(schema.lookupCodes.createdAt))
+      .limit(1);
 
-  if (rec.codeHash !== hashCode(phone, code)) {
-    await db
+    if (!rec || rec.attempts >= MAX_ATTEMPTS) return false;
+
+    const expected = Buffer.from(rec.codeHash, "hex");
+    const actual = Buffer.from(hashCode(phone, code), "hex");
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      await tx
+        .update(schema.lookupCodes)
+        .set({ attempts: sql`${schema.lookupCodes.attempts} + 1` })
+        .where(
+          and(
+            eq(schema.lookupCodes.id, rec.id),
+            lt(schema.lookupCodes.attempts, MAX_ATTEMPTS),
+          ),
+        );
+      return false;
+    }
+
+    const used = await tx
       .update(schema.lookupCodes)
-      .set({ attempts: sql`${schema.lookupCodes.attempts} + 1` })
+      .set({ usedAt: now })
       .where(
         and(
           eq(schema.lookupCodes.id, rec.id),
+          isNull(schema.lookupCodes.usedAt),
           lt(schema.lookupCodes.attempts, MAX_ATTEMPTS),
+          gt(schema.lookupCodes.expiresAt, now),
         ),
-      );
-    const left = MAX_ATTEMPTS - (rec.attempts + 1);
-    return { ok: false, code: "invalid", attemptsLeft: Math.max(0, left) };
-  }
+      )
+      .returning({ id: schema.lookupCodes.id });
+    return used.length > 0;
+  });
 
-  // Atomic single-use: only one concurrent verifier can flip usedAt.
-  const used = await db
-    .update(schema.lookupCodes)
-    .set({ usedAt: now })
-    .where(
-      and(
-        eq(schema.lookupCodes.id, rec.id),
-        isNull(schema.lookupCodes.usedAt),
-      ),
-    )
-    .returning({ id: schema.lookupCodes.id });
-  if (used.length === 0) return { ok: false, code: "invalid" };
+  if (!verified) return { ok: false, code: "invalid" };
 
   const rows = await db
     .select({
@@ -165,7 +211,8 @@ export async function verifyLookupCode(
       eq(schema.slotBookings.customerId, schema.customers.id),
     )
     .where(eq(schema.customers.phone, phone))
-    .orderBy(desc(schema.slotBookings.startAt));
+    .orderBy(desc(schema.slotBookings.startAt))
+    .limit(50);
 
   return { ok: true, bookings: rows };
 }

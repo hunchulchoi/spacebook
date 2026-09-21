@@ -71,65 +71,81 @@ function BookingCard({ b }: { b: LookupBooking }) {
 export function LookupForm() {
   const [step, setStep] = useState<"phone" | "code" | "done">("phone");
   const [phone, setPhone] = useState("");
+  const [sentPhone, setSentPhone] = useState("");
   const [code, setCode] = useState("");
   const [devCode, setDevCode] = useState("");
-  const [cooldown, setCooldown] = useState(0);
-  const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(0);
   const [bookings, setBookings] = useState<LookupBooking[]>([]);
   const [toast, setToast] = useState<ToastData | null>(null);
   const [pending, startTransition] = useTransition();
 
+  // Derived from wall-clock so backgrounded tabs can't drift the timer.
+  // `now` ticks via the effect below; Date.now() floor covers first render.
+  const cooldown = Math.max(
+    0,
+    Math.ceil((cooldownUntil - Math.max(now, Date.now())) / 1000),
+  );
+
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    if (cooldownUntil <= Date.now()) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [cooldown]);
+  }, [cooldownUntil]);
 
   function send() {
+    const submitted = phone;
     startTransition(async () => {
-      const res = await requestCode(phone);
-      if (!res.ok) {
-        setToast({
-          kind: "error",
-          message:
-            res.code === "cooldown"
-              ? `잠시 후 다시 시도해주세요 (${res.retryAfterSec}초)`
-              : "휴대폰 번호 형식이 올바르지 않습니다",
-        });
-        if (res.code === "cooldown" && res.retryAfterSec) {
-          setCooldown(res.retryAfterSec);
-          setStep("code");
+      try {
+        const res = await requestCode(submitted);
+        if (!res.ok) {
+          setToast({
+            kind: "error",
+            message:
+              res.code === "cooldown"
+                ? `잠시 후 다시 시도해주세요 (${res.retryAfterSec}초)`
+                : "휴대폰 번호 형식이 올바르지 않습니다",
+          });
+          if (res.code === "cooldown" && res.retryAfterSec) {
+            setSentPhone(submitted);
+            setCooldownUntil(Date.now() + res.retryAfterSec * 1000);
+            setStep("code");
+          }
+          return;
         }
-        return;
+        setSentPhone(submitted);
+        setDevCode(res.devCode);
+        setCode("");
+        setCooldownUntil(Date.now() + 60 * 1000);
+        setStep("code");
+        setToast({
+          kind: "info",
+          message: "인증 코드를 발송했습니다 (5분간 유효)",
+        });
+      } catch {
+        setToast({ kind: "error", message: "발송에 실패했습니다" });
       }
-      setDevCode(res.devCode);
-      setCooldown(60);
-      setAttemptsLeft(null);
-      setStep("code");
-      setToast({
-        kind: "info",
-        message: "인증 코드를 발송했습니다 (5분간 유효)",
-      });
     });
   }
 
   function verify(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const res = await verifyCode(phone, code);
-      if (!res.ok) {
-        setAttemptsLeft(res.attemptsLeft ?? null);
-        setToast({
-          kind: "error",
-          message:
-            res.attemptsLeft != null && res.attemptsLeft > 0
-              ? `인증에 실패했습니다 (남은 시도 ${res.attemptsLeft}회)`
-              : "인증에 실패했습니다. 코드를 다시 받아주세요.",
-        });
-        return;
+      try {
+        const res = await verifyCode(sentPhone, code);
+        if (!res.ok) {
+          setToast({
+            kind: "error",
+            message: "인증에 실패했습니다. 코드를 다시 확인해주세요.",
+          });
+          return;
+        }
+        setBookings(res.bookings);
+        setStep("done");
+      } catch {
+        setToast({ kind: "error", message: "조회에 실패했습니다" });
       }
-      setBookings(res.bookings);
-      setStep("done");
     });
   }
 
@@ -160,6 +176,7 @@ export function LookupForm() {
               inputMode="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              disabled={pending}
               className={inputCls}
               placeholder="010-0000-0000"
             />
@@ -184,7 +201,7 @@ export function LookupForm() {
               htmlFor="lookup-code"
               className="mb-1.5 block text-[13px] font-medium text-ink"
             >
-              {maskPhone(phone)}로 발송된 6자리 코드
+              {maskPhone(sentPhone)}로 발송된 6자리 코드
             </label>
             <input
               id="lookup-code"
@@ -195,6 +212,7 @@ export function LookupForm() {
               maxLength={6}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              disabled={pending}
               className={`${inputCls} text-center text-[20px] tracking-[0.4em]`}
               placeholder="••••••"
             />
@@ -202,11 +220,6 @@ export function LookupForm() {
               <p className="mt-1 text-[12px] text-muted">
                 개발용 mock SMS — 코드:{" "}
                 <span className="font-mono font-medium">{devCode}</span>
-              </p>
-            )}
-            {attemptsLeft !== null && attemptsLeft === 0 && (
-              <p className="mt-1 text-[12px] text-slot-conflict-ink">
-                시도 횟수를 초과했습니다. 코드를 다시 받아주세요.
               </p>
             )}
           </div>
@@ -220,7 +233,11 @@ export function LookupForm() {
           <div className="flex items-center justify-between text-[13px]">
             <button
               type="button"
-              onClick={() => setStep("phone")}
+              onClick={() => {
+                setStep("phone");
+                setCode("");
+                setDevCode("");
+              }}
               className="text-muted"
             >
               ← 번호 다시 입력
@@ -240,7 +257,7 @@ export function LookupForm() {
       {step === "done" && (
         <div>
           <p className="mb-3 text-[14px] text-muted">
-            {maskPhone(phone)} · 예약 {bookings.length}건
+            {maskPhone(sentPhone)} · 예약 {bookings.length}건
           </p>
           {bookings.length === 0 ? (
             <div className="rounded-card border border-border bg-surface p-6 text-center shadow-card">
@@ -261,6 +278,18 @@ export function LookupForm() {
               ))}
             </ul>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setStep("phone");
+              setCode("");
+              setDevCode("");
+              setBookings([]);
+            }}
+            className="mt-4 text-[13px] text-muted"
+          >
+            ← 다른 번호로 조회
+          </button>
         </div>
       )}
     </div>
