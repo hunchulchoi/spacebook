@@ -11,7 +11,14 @@ import {
 } from "@/lib/drag";
 import { AdminCreateModal } from "@/components/admin-create-modal";
 import { RefundGauge } from "@/components/refund-gauge";
-import { Toast, type ToastData } from "@/components/toast";
+import { pushToast } from "@/lib/toast-store";
+import { Dedupe } from "@/lib/dedupe";
+import {
+  diffBookings,
+  eventMessage,
+  osNotify,
+  FOCUS_BOOKING_EVENT,
+} from "@/lib/notify";
 import { refundRate } from "@/lib/refund";
 import {
   moveBookingAction,
@@ -124,14 +131,79 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     hourlyPrice: number;
   } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
-  const [toast, setToast] = useState<ToastData | null>(null);
+  const [notifPerm, setNotifPerm] = useState<string>("unsupported");
+  const [permRequested, setPermRequested] = useState(false);
   const [pending, startTransition] = useTransition();
+  const setToast = (t: { kind: "error" | "info"; message: string }) =>
+    pushToast(t);
+  const dedupeRef = useRef(new Dedupe(60_000));
+  const snapKeyRef = useRef("");
+  const prevSnapRef = useRef<
+    { id: string; status: string; startMs: number; endMs: number; roomName: string; customerName?: string | null }[] | null
+  >(null);
 
   // live refresh — soft re-render, no full reload
   useEffect(() => {
     const t = setInterval(() => router.refresh(), pollMs);
     return () => clearInterval(t);
   }, [pollMs, router]);
+
+  // notification permission state (requested once via the header button)
+  useEffect(() => {
+    if (typeof Notification !== "undefined") {
+      setNotifPerm(Notification.permission);
+    }
+  }, []);
+
+  // booking diff → deduped toast + OS notification.
+  // day/branch switch resets the snapshot — otherwise every booking
+  // would fire new/removed events on navigation.
+  useEffect(() => {
+    const snapKey = `${props.branchId}:${dayStartUtcMs}`;
+    const snaps = bookingsDated.map((b) => ({
+      id: b.id,
+      status: b.status,
+      startMs: b.start.getTime(),
+      endMs: b.end.getTime(),
+      roomName: rooms.find((r) => r.id === b.roomId)?.name ?? "",
+      customerName: b.customerName,
+    }));
+    if (snapKeyRef.current !== snapKey) {
+      snapKeyRef.current = snapKey;
+      prevSnapRef.current = snaps;
+      return;
+    }
+    const events = diffBookings(prevSnapRef.current, snaps);
+    prevSnapRef.current = snaps;
+    for (const e of events) {
+      if (!dedupeRef.current.check(`${e.booking.id}:${e.type}`)) continue;
+      const msg = eventMessage(e);
+      pushToast({
+        kind:
+          e.type === "cancelled" || e.type === "removed" ? "error" : "info",
+        message: msg,
+      });
+      osNotify(msg, e.booking.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookings]);
+
+  // OS-notification click → focus window + open that booking's drawer
+  useEffect(() => {
+    const h = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const b = bookingsDated.find((x) => x.id === id);
+      if (b) setSelected(b);
+      else
+        pushToast({
+          kind: "info",
+          message: "해당 예약이 현재 화면에 없습니다 (다른 날짜/지점일 수 있음)",
+        });
+    };
+    window.addEventListener(FOCUS_BOOKING_EVENT, h);
+    return () => window.removeEventListener(FOCUS_BOOKING_EVENT, h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookings]);
 
   const dayOpenMs = dayStartUtcMs + openHour * 3600_000;
   const dayCloseMs = dayStartUtcMs + closeHour * 3600_000;
@@ -221,6 +293,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           kind: "error",
           message: "해당 시간에 다른 예약이 있어 변경할 수 없습니다",
         });
+        osNotify("예약 변경 충돌: 해당 시간에 다른 예약이 있습니다", b.id);
         return;
       }
       const room = ctxRef.current.rooms.find((r) => r.id === b.roomId);
@@ -291,11 +364,29 @@ export function AdminDayGrid(props: AdminDayGridProps) {
 
   return (
     <div className={drag ? "select-none" : undefined}>
-      <Toast toast={toast} onClose={() => setToast(null)} />
 
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
         <div className="flex items-center gap-2">
+          {notifPerm === "default" && !permRequested && (
+            <button
+              type="button"
+              onClick={() => {
+                setPermRequested(true); // request once, never nag
+                void Notification.requestPermission()
+                  .then(setNotifPerm)
+                  .catch(() => setNotifPerm("denied"));
+              }}
+              className="rounded-chip border border-accent bg-accent-soft px-3 py-2 text-[13px] font-medium text-accent"
+            >
+              알림 켜기
+            </button>
+          )}
+          {notifPerm === "denied" && (
+            <span className="text-[12px] text-muted">
+              알림 차단됨 — 브라우저 설정에서 허용
+            </span>
+          )}
           <a
             href={props.prevHref}
             className="rounded-chip border border-border px-3 py-2 text-[13px] text-ink"

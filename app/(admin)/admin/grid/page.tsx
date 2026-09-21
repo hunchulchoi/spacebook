@@ -1,4 +1,4 @@
-import { eq, and, lt, gt, ne } from "drizzle-orm";
+import { eq, and, lt, gt } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { AdminDayGrid } from "@/components/admin-day-grid";
 
@@ -72,9 +72,10 @@ export default async function AdminGridPage({
     .where(
       and(
         eq(schema.slotBookings.branchId, branch.id),
+        // cancelled rows included so the client diff can emit a
+        // "cancelled" event — buildDayGrid ignores them for cells
         lt(schema.slotBookings.startAt, new Date(dayStart + DAY)),
         gt(schema.slotBookings.endAt, new Date(dayStart)),
-        ne(schema.slotBookings.status, "cancelled"),
       ),
     );
 
