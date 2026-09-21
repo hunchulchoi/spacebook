@@ -24,7 +24,7 @@ export default function Home() {
         </div>
         <button
           type="button"
-          className="mt-8 h-12 w-full rounded-control bg-accent text-white text-[15px] font-medium hover:bg-accent-hover transition-colors"
+          className="mt-8 h-12 w-full rounded-control bg-accent text-surface text-[15px] font-medium hover:bg-accent-hover transition-colors"
         >
           예약 시작하기
         </button>

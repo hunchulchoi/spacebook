@@ -82,7 +82,9 @@
   --shadow-card: var(--shadow-card);
   --shadow-modal: var(--shadow-modal);
 
-  --font-sans: "Pretendard", var(--font-geist-sans), system-ui, sans-serif;
+  --font-sans:
+    "Pretendard Variable", Pretendard, var(--font-geist-sans), system-ui,
+    sans-serif;
   --font-mono: var(--font-geist-mono), monospace;
 }
 

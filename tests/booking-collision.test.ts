@@ -84,4 +84,56 @@ run("slot_bookings exclusion constraint (DB)", () => {
       .returning();
     expect(rows).toHaveLength(1);
   });
+
+  it("rejects overlap when status is in_use", async () => {
+    await expect(
+      db
+        .insert(schema.slotBookings)
+        .values(
+          booking(roomA, "2030-01-01T10:30:00Z", "2030-01-01T11:30:00Z", "in_use"),
+        ),
+    ).rejects.toThrow();
+  });
+
+  it("rejects zero-length booking (end_at <= start_at)", async () => {
+    await expect(
+      db
+        .insert(schema.slotBookings)
+        .values(booking(roomB, "2030-01-02T10:00:00Z", "2030-01-02T10:00:00Z")),
+    ).rejects.toThrow();
+  });
+
+  it("rejects unknown status value", async () => {
+    await expect(
+      db
+        .insert(schema.slotBookings)
+        .values(
+          booking(roomB, "2030-01-02T10:00:00Z", "2030-01-02T11:00:00Z", "bogus"),
+        ),
+    ).rejects.toThrow();
+  });
+
+  it("rejects overlap when status is blocked", async () => {
+    await expect(
+      db
+        .insert(schema.slotBookings)
+        .values(
+          booking(roomA, "2030-01-01T10:30:00Z", "2030-01-01T11:30:00Z", "blocked"),
+        ),
+    ).rejects.toThrow();
+  });
+
+  it("rejects booking whose branch does not match room's branch", async () => {
+    const [other] = await db
+      .insert(schema.branches)
+      .values({ name: "test-branch-other" })
+      .returning();
+    await expect(
+      db.insert(schema.slotBookings).values({
+        ...booking(roomA, "2030-01-02T10:00:00Z", "2030-01-02T11:00:00Z"),
+        branchId: other.id,
+      }),
+    ).rejects.toThrow();
+    await db.delete(schema.branches).where(eq(schema.branches.id, other.id));
+  });
 });

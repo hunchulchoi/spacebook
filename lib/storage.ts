@@ -15,7 +15,7 @@ export interface StorageConfig {
  * (issue spec), with fallback to S3_/AWS_ vars already used in .env.
  */
 export function storageConfigFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): StorageConfig {
   const raw =
     env.MINIO_ENDPOINT ?? env.S3_ENDPOINT ?? env.AWS_ENDPOINT_URL_S3 ?? "";
@@ -63,8 +63,12 @@ export async function ensureBucket(
   client: MinioClient,
   bucket: string,
 ): Promise<void> {
-  if (!(await client.bucketExists(bucket))) {
+  if (await client.bucketExists(bucket)) return;
+  try {
     await client.makeBucket(bucket);
+  } catch (e) {
+    // concurrent creators race — "already exists" is fine
+    if (!/already|exist/i.test(String(e))) throw e;
   }
 }
 
@@ -81,13 +85,18 @@ export async function uploadObject(
   body: Buffer | string,
   contentType = "application/octet-stream",
 ): Promise<UploadResult> {
+  const cleanKey = key.replace(/^\/+/, "");
   await ensureBucket(client, config.bucket);
-  await client.putObject(config.bucket, key, body, undefined, {
+  const size = typeof body === "string" ? Buffer.byteLength(body) : body.length;
+  await client.putObject(config.bucket, cleanKey, body, size, {
     "Content-Type": contentType,
   });
-  const base = config.publicUrl?.replace(/\/$/, "");
+  const base = config.publicUrl?.replace(/\/+$/, "");
+  const isDefaultPort =
+    config.port === (config.useSSL ? 443 : 80) || !config.port;
+  const port = isDefaultPort ? "" : `:${config.port}`;
   const url = base
-    ? `${base}/${config.bucket}/${key}`
-    : `${config.useSSL ? "https" : "http"}://${config.endPoint}:${config.port}/${config.bucket}/${key}`;
-  return { bucket: config.bucket, key, url };
+    ? `${base}/${config.bucket}/${cleanKey}`
+    : `${config.useSSL ? "https" : "http"}://${config.endPoint}${port}/${config.bucket}/${cleanKey}`;
+  return { bucket: config.bucket, key: cleanKey, url: encodeURI(url) };
 }

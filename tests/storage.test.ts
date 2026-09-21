@@ -15,7 +15,7 @@ const base = {
 
 describe("storageConfigFromEnv", () => {
   it("parses MINIO_* env vars", () => {
-    const c = storageConfigFromEnv(base as NodeJS.ProcessEnv);
+    const c = storageConfigFromEnv(base);
     expect(c.endPoint).toBe("minio.local");
     expect(c.port).toBe(9000);
     expect(c.useSSL).toBe(false);
@@ -30,7 +30,7 @@ describe("storageConfigFromEnv", () => {
       AWS_ACCESS_KEY_ID: "ak2",
       AWS_SECRET_ACCESS_KEY: "sk2",
       AWS_S3_BUCKET: "b2",
-    } as NodeJS.ProcessEnv);
+    });
     expect(c.endPoint).toBe("s3.local");
     expect(c.port).toBe(9443);
     expect(c.useSSL).toBe(true);
@@ -38,7 +38,7 @@ describe("storageConfigFromEnv", () => {
   });
 
   it("throws when env is incomplete", () => {
-    expect(() => storageConfigFromEnv({} as NodeJS.ProcessEnv)).toThrow(
+    expect(() => storageConfigFromEnv({})).toThrow(
       /env incomplete/i,
     );
   });

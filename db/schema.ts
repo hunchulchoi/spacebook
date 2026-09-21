@@ -5,7 +5,19 @@ import {
   integer,
   timestamp,
   index,
+  unique,
+  check,
+  foreignKey,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+export const BOOKING_STATUSES = [
+  "confirmed",
+  "in_use",
+  "cancelled",
+  "blocked",
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 export const branches = pgTable("branches", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -33,7 +45,12 @@ export const rooms = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (t) => [index("rooms_branch_id_idx").on(t.branchId)],
+  (t) => [
+    index("rooms_branch_id_idx").on(t.branchId),
+    // composite target for slot_bookings(branch_id, room_id) FK —
+    // guarantees a booking's branch matches its room's branch.
+    unique("rooms_branch_id_id_uq").on(t.branchId, t.id),
+  ],
 );
 
 export const customers = pgTable("customers", {
@@ -49,7 +66,7 @@ export const customers = pgTable("customers", {
  * Double-booking is enforced at the DB layer by an exclusion constraint
  * (see drizzle/0001_*.sql):
  *   EXCLUDE USING gist (room_id WITH =, tstzrange(start_at, end_at) WITH &&)
- *   WHERE (status IN ('confirmed','in_use'))
+ *   WHERE (status IN ('confirmed','in_use','blocked'))
  */
 export const slotBookings = pgTable(
   "slot_bookings",
@@ -76,5 +93,15 @@ export const slotBookings = pgTable(
   (t) => [
     index("slot_bookings_room_time_idx").on(t.roomId, t.startAt),
     index("slot_bookings_branch_time_idx").on(t.branchId, t.startAt),
+    foreignKey({
+      columns: [t.branchId, t.roomId],
+      foreignColumns: [rooms.branchId, rooms.id],
+      name: "slot_bookings_branch_room_fk",
+    }).onDelete("cascade"),
+    check("slot_bookings_time_valid", sql`${t.endAt} > ${t.startAt}`),
+    check(
+      "slot_bookings_status_valid",
+      sql`${t.status} IN ('confirmed', 'in_use', 'cancelled', 'blocked')`,
+    ),
   ],
 );

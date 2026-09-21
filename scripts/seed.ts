@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, and, gte, lt } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import * as schema from "../db/schema";
 
 process.loadEnvFile?.();
@@ -12,9 +12,9 @@ const client = postgres(url, { prepare: false });
 const db = drizzle(client, { schema });
 
 const BRANCH_NAME = "spacebook-seed-gangnam";
+const SEED_PHONE = "010-0000-0000";
 
 async function main() {
-  // Idempotent seed: reuse branch if already seeded.
   let [branch] = await db
     .select()
     .from(schema.branches)
@@ -57,64 +57,57 @@ async function main() {
     console.log("room created:", roomB.id);
   }
 
-  const [customer] = await db
-    .insert(schema.customers)
-    .values({ name: "시드 고객", phone: "010-0000-0000" })
-    .returning();
-
-  // Sample bookings tomorrow (non-overlapping, same room allowed in sequence).
-  const day = new Date();
-  day.setDate(day.getDate() + 1);
-  day.setHours(0, 0, 0, 0);
-  const at = (h: number) => new Date(day.getTime() + h * 3600_000);
-
-  const dayStart = at(0);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 3600_000);
-
-  const existing = await db
+  let [customer] = await db
     .select()
-    .from(schema.slotBookings)
-    .where(
-      and(
-        eq(schema.slotBookings.roomId, roomA.id),
-        gte(schema.slotBookings.startAt, dayStart),
-        lt(schema.slotBookings.startAt, dayEnd),
-      ),
-    );
+    .from(schema.customers)
+    .where(eq(schema.customers.phone, SEED_PHONE));
+  if (!customer) {
+    [customer] = await db
+      .insert(schema.customers)
+      .values({ name: "시드 고객", phone: SEED_PHONE })
+      .returning();
+    console.log("customer created:", customer.id);
+  }
 
-  if (existing.length === 0) {
-    await db.insert(schema.slotBookings).values([
-      {
-        branchId: branch.id,
-        roomId: roomA.id,
-        customerId: customer.id,
-        startAt: at(10),
-        endAt: at(12),
-        partySize: 4,
-        totalPrice: 30000,
-      },
-      {
-        branchId: branch.id,
-        roomId: roomA.id,
-        customerId: customer.id,
-        startAt: at(14),
-        endAt: at(16),
-        partySize: 2,
-        totalPrice: 30000,
-      },
-      {
-        branchId: branch.id,
-        roomId: roomB.id,
-        customerId: customer.id,
-        startAt: at(11),
-        endAt: at(13),
-        partySize: 8,
-        totalPrice: 50000,
-      },
-    ]);
-    console.log("sample bookings created");
-  } else {
-    console.log("sample bookings exist:", existing.length);
+  // Sample bookings tomorrow (UTC+9 business hours), per-booking idempotent.
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 3600_000);
+  const tomorrowUtcMidnight = Date.UTC(
+    kst.getUTCFullYear(),
+    kst.getUTCMonth(),
+    kst.getUTCDate() + 1,
+  );
+  const kstAt = (h: number) =>
+    new Date(tomorrowUtcMidnight + (h - 9) * 3600_000);
+
+  const wanted = [
+    { roomId: roomA.id, start: kstAt(10), end: kstAt(12), partySize: 4, totalPrice: 30000 },
+    { roomId: roomA.id, start: kstAt(14), end: kstAt(16), partySize: 2, totalPrice: 30000 },
+    { roomId: roomB.id, start: kstAt(11), end: kstAt(13), partySize: 8, totalPrice: 50000 },
+  ];
+
+  for (const w of wanted) {
+    const existing = await db
+      .select({ id: schema.slotBookings.id })
+      .from(schema.slotBookings)
+      .where(
+        and(
+          eq(schema.slotBookings.roomId, w.roomId),
+          eq(schema.slotBookings.startAt, w.start),
+          eq(schema.slotBookings.endAt, w.end),
+        ),
+      );
+    if (existing.length > 0) continue;
+    await db.insert(schema.slotBookings).values({
+      branchId: branch.id,
+      roomId: w.roomId,
+      customerId: customer.id,
+      startAt: w.start,
+      endAt: w.end,
+      partySize: w.partySize,
+      totalPrice: w.totalPrice,
+    });
+    console.log("booking created:", w.start.toISOString());
   }
 
   console.log("seed done");
