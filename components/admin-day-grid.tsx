@@ -10,8 +10,13 @@ import {
   overlapsAny,
 } from "@/lib/drag";
 import { AdminCreateModal } from "@/components/admin-create-modal";
+import { RefundGauge } from "@/components/refund-gauge";
 import { Toast, type ToastData } from "@/components/toast";
-import { moveBookingAction } from "@/app/(admin)/admin/grid/actions";
+import { refundRate } from "@/lib/refund";
+import {
+  moveBookingAction,
+  cancelBookingAction,
+} from "@/app/(admin)/admin/grid/actions";
 import type { BookingStatus } from "@/db/schema";
 
 const STATUS_CLS: Record<GridCell["status"], string> = {
@@ -118,6 +123,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     endMs: number;
     hourlyPrice: number;
   } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -249,19 +255,21 @@ export function AdminDayGrid(props: AdminDayGridProps) {
 
   // esc closes any open overlay / cancels drag
   useEffect(() => {
-    if (!selected && !createAt && !confirmMove && !drag) return;
+    if (!selected && !createAt && !confirmMove && !cancelTarget && !drag)
+      return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !pending) {
         setSelected(null);
         setCreateAt(null);
         setConfirmMove(null);
+        setCancelTarget(null);
         setDrag(null);
         setHoverMs(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, createAt, confirmMove, drag]);
+  }, [selected, createAt, confirmMove, cancelTarget, drag, pending]);
 
   const pv = drag ? previewFor(drag, hoverMs) : null;
   const pvConflict =
@@ -493,14 +501,46 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   {selected.id.slice(0, 8)}
                 </dd>
               </div>
+              {selected.status === "confirmed" &&
+                (() => {
+                  const r = refundRate(
+                    selected.start.getTime(),
+                    Date.now(),
+                  );
+                  return (
+                    <div className="flex justify-between">
+                      <dt className="text-muted">환불 정책</dt>
+                      <dd>
+                        <span
+                          className={`rounded-chip px-2 py-0.5 text-[12px] font-medium ${
+                            r === 100
+                              ? "bg-slot-available-bg text-slot-available-ink"
+                              : r === 50
+                                ? "bg-slot-inuse-bg text-slot-inuse-ink"
+                                : "bg-slot-conflict-bg text-slot-conflict-ink"
+                          }`}
+                        >
+                          {r === 0 ? "환불 불가" : `현재 ${r}% 환불 가능`}
+                        </span>
+                      </dd>
+                    </div>
+                  );
+                })()}
             </dl>
             <p className="mt-4 text-[12px] text-muted">
               그리드에서 셀을 드래그하면 이동, 마지막 셀을 드래그하면 리사이즈됩니다
             </p>
             <button
               type="button"
+              onClick={() => setCancelTarget(selected)}
+              className="mt-4 w-full rounded-control border border-slot-conflict-border bg-slot-conflict-bg py-2.5 text-[14px] font-medium text-slot-conflict-ink"
+            >
+              {selected.status === "blocked" ? "차단 해제" : "예약 취소"}
+            </button>
+            <button
+              type="button"
               onClick={() => setSelected(null)}
-              className="mt-4 w-full rounded-control border border-border py-2.5 text-[14px] text-ink"
+              className="mt-2 w-full rounded-control border border-border py-2.5 text-[14px] text-ink"
             >
               닫기
             </button>
@@ -616,6 +656,101 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           </div>
         </>
       )}
+
+      {cancelTarget &&
+        (() => {
+          const isBlock = cancelTarget.status === "blocked";
+          const rate = isBlock
+            ? (0 as const)
+            : refundRate(cancelTarget.start.getTime(), Date.now());
+          const amount = Math.round(
+            (cancelTarget.totalPrice * rate) / 100,
+          );
+          return (
+            <>
+              <div
+                aria-hidden
+                onClick={() => {
+                  if (!pending) setCancelTarget(null);
+                }}
+                className="fixed inset-0 z-50 bg-ink/30"
+              />
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={isBlock ? "차단 해제 확인" : "예약 취소 확인"}
+                className="fixed inset-x-4 top-28 z-[60] mx-auto max-w-sm rounded-card border border-border bg-surface p-5 shadow-modal"
+              >
+                <h2 className="text-[17px] font-semibold text-ink">
+                  {isBlock ? "차단 해제" : "예약 취소"}
+                </h2>
+                <p className="mt-3 text-[14px] text-ink">
+                  {fmtMD(cancelTarget.start.getTime())}{" "}
+                  {fmtHM(cancelTarget.start.getTime())}–
+                  {fmtHM(cancelTarget.end.getTime())}{" "}
+                  {isBlock
+                    ? "차단을 해제합니다. 슬롯은 즉시 예약 가능 상태가 됩니다."
+                    : "예약을 취소합니다. 슬롯은 즉시 해제됩니다."}
+                </p>
+                {!isBlock && (
+                  <>
+                    <div className="mt-4">
+                      <RefundGauge rate={rate} />
+                    </div>
+                    <div className="mt-3 flex justify-between border-t border-border pt-3 text-[14px]">
+                      <span className="text-muted">예상 환불액</span>
+                      <span className="font-semibold text-ink">
+                        {amount.toLocaleString("ko-KR")}원
+                      </span>
+                    </div>
+                  </>
+                )}
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => setCancelTarget(null)}
+                    className="flex-1 rounded-control border border-border py-2.5 text-[14px] text-ink disabled:opacity-40"
+                  >
+                    돌아가기
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      startTransition(async () => {
+                        const res = await cancelBookingAction({
+                          bookingId: cancelTarget.id,
+                        });
+                        setCancelTarget(null);
+                        setSelected(null);
+                        if (res.ok) {
+                          setToast({
+                            kind: "info",
+                            message: isBlock
+                              ? "차단이 해제되었습니다"
+                              : `취소되었습니다 · 환불 ${res.refundAmount.toLocaleString("ko-KR")}원 (${res.refundRate}%)`,
+                          });
+                          router.refresh();
+                        } else {
+                          setToast({ kind: "error", message: res.message });
+                          router.refresh();
+                        }
+                      })
+                    }
+                    className="flex-1 rounded-control bg-slot-conflict-ink py-2.5 text-[14px] font-medium text-surface disabled:opacity-40"
+                  >
+                    {pending
+                      ? "처리 중…"
+                      : isBlock
+                        ? "해제 확정"
+                        : "취소 확정"}
+                  </button>
+                </div>
+              </div>
+            </>
+          );
+        })()}
     </div>
   );
 }

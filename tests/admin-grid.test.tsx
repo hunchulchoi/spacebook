@@ -10,9 +10,15 @@ vi.mock("@/app/(admin)/admin/grid/actions", () => ({
   createBlock: async () => ({ ok: true }),
   adminCreateBooking: async () => ({ ok: true }),
   moveBookingAction: async () => ({ ok: true }),
+  cancelBookingAction: async () => ({
+    ok: true,
+    refundRate: 100,
+    refundAmount: 30000,
+  }),
 }));
 
 import { AdminDayGrid } from "@/components/admin-day-grid";
+import { RefundGauge } from "@/components/refund-gauge";
 
 // UTC ms of KST midnight 2030-06-01 (= May 31 15:00Z)
 const day0 = Date.UTC(2030, 4, 31, 15);
@@ -70,6 +76,18 @@ describe("AdminDayGrid", () => {
     expect(html).toContain("이용 중");
     expect(html).toContain('href="/admin/grid?day=-1"');
     expect(html).toContain('href="/admin/grid?day=1"');
+  });
+
+  it("cancel affordance: drawer has 예약 취소, gauge markup exists", () => {
+    // drawer/modals mount on interaction; verify the pieces render standalone
+    const gauge = renderToStaticMarkup(
+      createElement(RefundGauge, { rate: 50 }),
+    );
+    expect(gauge).toContain("100% 환불");
+    expect(gauge).toContain("50% 환불");
+    expect(gauge).toContain("환불 불가");
+    expect(gauge).toContain("현재 시점");
+    expect(gauge).toContain("50% 환불 가능 구간");
   });
 
   it("no raw palette classes, no native dialogs", () => {

@@ -100,6 +100,9 @@ export const slotBookings = pgTable(
     /** audit stubs — populated by admin move/resize and future mutations */
     updatedAt: timestamp("updated_at", { withTimezone: true }),
     updatedBy: text("updated_by"),
+    /** refund tier (0/50/100) + amount applied at cancellation */
+    refundRate: integer("refund_rate"),
+    refundAmount: integer("refund_amount"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,0 +1,64 @@
+import { eq } from "drizzle-orm";
+import { schema, type Db } from "@/db";
+import { refundRate } from "@/lib/refund";
+
+export type CancelResult =
+  | { ok: true; bookingId: string; refundRate: number; refundAmount: number }
+  | { ok: false; code: "invalid" | "not_found" | "ended" };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Cancel a booking in a transaction: row lock, status -> cancelled
+ * (which also releases the exclusion constraint so the slot is free),
+ * audit fields + applied refund tier persisted. Ended bookings are
+ * rejected so settlement history isn't rewritten.
+ */
+export async function cancelBooking(
+  db: Db,
+  input: { bookingId: string; actor?: string; now?: Date },
+): Promise<CancelResult> {
+  if (!UUID_RE.test(input.bookingId)) return { ok: false, code: "invalid" };
+  const now = input.now ?? new Date();
+
+  return db.transaction(async (tx) => {
+    const [bk] = await tx
+      .select()
+      .from(schema.slotBookings)
+      .where(eq(schema.slotBookings.id, input.bookingId))
+      .for("update")
+      .limit(1);
+    if (!bk || bk.status === "cancelled") {
+      return { ok: false, code: "not_found" };
+    }
+    if (bk.endAt.getTime() <= now.getTime()) {
+      return { ok: false, code: "ended" };
+    }
+
+    // blocked slots are admin holds — never refundable
+    const rate =
+      bk.status === "blocked"
+        ? 0
+        : refundRate(bk.startAt.getTime(), now.getTime());
+    const amount = Math.round((bk.totalPrice * rate) / 100);
+
+    await tx
+      .update(schema.slotBookings)
+      .set({
+        status: "cancelled",
+        refundRate: rate,
+        refundAmount: amount,
+        updatedAt: now,
+        updatedBy: input.actor ?? "admin",
+      })
+      .where(eq(schema.slotBookings.id, bk.id));
+
+    return {
+      ok: true,
+      bookingId: bk.id,
+      refundRate: rate,
+      refundAmount: amount,
+    };
+  });
+}

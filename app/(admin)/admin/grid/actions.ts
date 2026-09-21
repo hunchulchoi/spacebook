@@ -3,6 +3,7 @@
 import { createDb } from "@/db";
 import { blockSlot } from "@/lib/admin-slot";
 import { moveBooking } from "@/lib/move-booking";
+import { cancelBooking } from "@/lib/cancel-booking";
 import { createBooking } from "@/lib/create-booking";
 import type { CheckoutInput } from "@/lib/checkout";
 
@@ -50,6 +51,39 @@ export async function moveBookingAction(input: {
           ? "예약을 찾을 수 없습니다"
           : "이동할 수 없습니다",
   };
+}
+
+/** Cancel a booking — releases the slot, returns applied refund tier. */
+export async function cancelBookingAction(input: {
+  bookingId: string;
+}): Promise<
+  | { ok: true; refundRate: number; refundAmount: number }
+  | { ok: false; message: string }
+> {
+  try {
+    const res = await cancelBooking(createDb(), {
+      bookingId: input.bookingId,
+      actor: "admin",
+    });
+    if (res.ok) {
+      return {
+        ok: true,
+        refundRate: res.refundRate,
+        refundAmount: res.refundAmount,
+      };
+    }
+    return {
+      ok: false,
+      message:
+        res.code === "not_found"
+          ? "이미 취소되었거나 없는 예약입니다"
+          : res.code === "ended"
+            ? "이미 종료된 예약은 취소할 수 없습니다"
+            : "취소할 수 없습니다",
+    };
+  } catch {
+    return { ok: false, message: "일시적인 오류가 발생했습니다" };
+  }
 }
 
 export async function createBlock(input: {

@@ -57,6 +57,13 @@
       "when": 1789977247715,
       "tag": "0007_booking_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1789979092120,
+      "tag": "0008_refund_tier",
+      "breakpoints": true
     }
   ]
 }
