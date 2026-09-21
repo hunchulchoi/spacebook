@@ -65,7 +65,7 @@ run("createBooking (DB)", () => {
       db,
       input({
         startAt: "2031-03-02T10:00:00+09:00",
-        endAt: "2031-03-02T11:00:00+09:00",
+        endAt: "2031-03-02T12:00:00+09:00",
         idempotencyKey: key,
       }),
     );
@@ -73,7 +73,7 @@ run("createBooking (DB)", () => {
       db,
       input({
         startAt: "2031-03-02T10:00:00+09:00",
-        endAt: "2031-03-02T11:00:00+09:00",
+        endAt: "2031-03-02T12:00:00+09:00",
         idempotencyKey: key,
       }),
     );
@@ -106,7 +106,7 @@ run("createBooking (DB)", () => {
     const key = randomUUID();
     const args = input({
       startAt: "2031-03-11T10:00:00+09:00",
-      endAt: "2031-03-11T11:00:00+09:00",
+      endAt: "2031-03-11T12:00:00+09:00",
       idempotencyKey: key,
     });
     const [a, b] = await Promise.all([
@@ -140,7 +140,7 @@ run("createBooking (DB)", () => {
       db,
       input({
         startAt: "2031-03-03T10:00:00+09:00",
-        endAt: "2031-03-03T11:30:00+09:00",
+        endAt: "2031-03-03T12:00:00+09:00",
       }),
     );
     expect(res.ok).toBe(true);
@@ -149,8 +149,8 @@ run("createBooking (DB)", () => {
         .select({ totalPrice: schema.slotBookings.totalPrice })
         .from(schema.slotBookings)
         .where(eq(schema.slotBookings.id, res.bookingId));
-      // 1.5h × 10000 = 15000 + 보증금 30000 → 45000
-      expect(row.totalPrice).toBe(45000);
+      // 2h × 10000 = 20000 + 보증금 30000 → 50000
+      expect(row.totalPrice).toBe(50000);
     }
   });
 

@@ -6,6 +6,8 @@ import {
   packageInterval,
   isAvailable,
   nextChipPick,
+  dragPick,
+  expandToMin,
   priceForSelection,
   PACKAGES,
   type Interval,
@@ -152,5 +154,84 @@ describe("priceForSelection", () => {
       end: new Date(day0 + 10.5 * H),
     };
     expect(priceForSelection(sel, 15000)).toBe(7500);
+  });
+});
+
+describe("dragPick", () => {
+  const slots = buildSlots({ openHour: 9, closeHour: 13, dayStartUtcMs: day0 });
+
+  it("forward drag selects a contiguous range", () => {
+    expect(dragPick(2, 5, slots)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("backward drag selects a contiguous range", () => {
+    expect(dragPick(5, 2, slots)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("hover on the anchor selects just the anchor", () => {
+    expect(dragPick(3, 3, slots)).toEqual([3]);
+  });
+
+  it("clamps at the first taken chip — cannot cross it", () => {
+    const withTaken = slots.map((s, i) => (i === 4 ? { ...s, taken: true } : s));
+    expect(dragPick(1, 7, withTaken)).toEqual([1, 2, 3]);
+    expect(dragPick(7, 1, withTaken)).toEqual([5, 6, 7]);
+  });
+
+  it("returns [] when the anchor is taken or out of range", () => {
+    const withTaken = slots.map((s, i) => (i === 2 ? { ...s, taken: true } : s));
+    expect(dragPick(2, 5, withTaken)).toEqual([]);
+    expect(dragPick(99, 5, slots)).toEqual([]);
+  });
+});
+
+describe("expandToMin", () => {
+  const slots = buildSlots({ openHour: 9, closeHour: 15, dayStartUtcMs: day0 });
+
+  it("leaves a 2h+ selection untouched", () => {
+    expect(expandToMin([2, 3, 4, 5], slots)).toEqual({
+      picked: [2, 3, 4, 5],
+      adjusted: false,
+      ok: true,
+    });
+  });
+
+  it("expands a single chip forward to 2h", () => {
+    expect(expandToMin([3], slots)).toEqual({
+      picked: [3, 4, 5, 6],
+      adjusted: true,
+      ok: true,
+    });
+  });
+
+  it("falls back to backward expansion when forward is blocked", () => {
+    const withTaken = slots.map((s, i) =>
+      i === 4 || i === 5 ? { ...s, taken: true } : s,
+    );
+    expect(expandToMin([3], withTaken)).toEqual({
+      picked: [0, 1, 2, 3],
+      adjusted: true,
+      ok: true,
+    });
+  });
+
+  it("reports failure when 2h is impossible on both sides", () => {
+    // only chips 3..5 free — 3 slots < 4 required
+    const mostlyTaken = slots.map((s, i) =>
+      i >= 3 && i <= 5 ? s : { ...s, taken: true },
+    );
+    expect(expandToMin([3, 4, 5], mostlyTaken)).toEqual({
+      picked: [3, 4, 5],
+      adjusted: false,
+      ok: false,
+    });
+  });
+
+  it("empty selection is not ok", () => {
+    expect(expandToMin([], slots)).toEqual({
+      picked: [],
+      adjusted: false,
+      ok: false,
+    });
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   buildSlots,
@@ -8,6 +8,8 @@ import {
   packageInterval,
   isAvailable,
   nextChipPick,
+  dragPick,
+  expandToMin,
   PACKAGES,
   type Interval,
   type PackageKey,
@@ -121,6 +123,12 @@ export function BookingStep({
   const [mode, setMode] = useState<Mode>("hourly");
   const [dayIdx, setDayIdx] = useState(0);
   const [picked, setPicked] = useState<number[]>([]);
+  /** inline guide after an auto-expansion or a failed one */
+  const [note, setNote] = useState<string | null>(null);
+  /** selection exists but can't reach the 2h minimum */
+  const [tooShort, setTooShort] = useState(false);
+  const dragRef = useRef<{ anchor: number; hover: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
   // spec default: 기준 4인 counter (clamped to capacity)
   const [party, setParty] = useState(() => Math.min(4, capacity));
   useUrlInit((v) => {
@@ -199,11 +207,107 @@ export function BookingStep({
     window.history.replaceState(null, "", `?${p.toString()}`);
   }, [mode, dayIdx, party, selStartIso, selEndIso, roomId]);
 
+  /**
+   * Commit a raw chip pick: enforce the 2h minimum by expanding to the
+   * next valid boundary, and always explain the change inline.
+   */
+  function commitPick(next: number[], slotList = slots) {
+    if (next.length === 0) {
+      setPicked([]);
+      setTooShort(false);
+      setNote(null);
+      return;
+    }
+    const r = expandToMin(next, slotList);
+    setPicked(r.picked);
+    setTooShort(!r.ok);
+    if (!r.ok) {
+      setNote(
+        "최소 2시간이 필요합니다 — 인접 시간이 예약되어 확장할 수 없습니다",
+      );
+    } else if (r.adjusted) {
+      const end = slotList[r.picked[r.picked.length - 1]]?.end;
+      setNote(
+        `최소 2시간 이용 — ${end ? fmtHM(end) : ""}까지 자동으로 확장했습니다`,
+      );
+    } else {
+      setNote(null);
+    }
+  }
+
   function tapChip(i: number) {
-    setPicked((prev) => nextChipPick(prev, i, slots));
+    commitPick(nextChipPick(picked, i, slots));
+  }
+
+  /** drag: pointerdown anchors, pointermove extends, pointerup commits */
+  function onChipPointerDown(e: React.PointerEvent) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chip-idx]");
+    if (!el) return;
+    const anchor = Number(el.dataset.chipIdx);
+    dragRef.current = { anchor, hover: anchor, moved: false };
+    setNote(null);
+  }
+
+  function onChipsPointerMove(e: React.PointerEvent) {
+    const d = dragRef.current;
+    if (!d) return;
+    const el = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest<HTMLElement>("[data-chip-idx]");
+    if (!el) return;
+    const idx = Number(el.dataset.chipIdx);
+    if (!d.moved && idx === d.anchor) return;
+    d.moved = true;
+    d.hover = idx;
+    setPicked(dragPick(d.anchor, idx, slots));
+  }
+
+  // pointerup can land outside the row — listen on window
+  useEffect(() => {
+    const up = () => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      if (d?.moved) {
+        suppressClick.current = true;
+        commitPick(dragPick(d.anchor, d.hover, slots));
+      }
+    };
+    const cancel = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slots]);
+
+  function onChipClick(i: number) {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    tapChip(i);
+  }
+
+  /** keyboard range nav: arrows move focus between free chips */
+  function onChipKeyDown(e: React.KeyboardEvent, i: number) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const dir = e.key === "ArrowRight" ? 1 : -1;
+    let j = i + dir;
+    while (j >= 0 && j < slots.length && slots[j].taken) j += dir;
+    if (j >= 0 && j < slots.length) {
+      document
+        .querySelector<HTMLElement>(`[data-chip-idx="${j}"]`)
+        ?.focus();
+    }
   }
 
   const pickedSet = new Set(picked);
+  const canNext = selection !== null && !tooShort;
 
   return (
     <div className="space-y-6 pb-28">
@@ -227,6 +331,8 @@ export function BookingStep({
               onClick={() => {
                 setMode(m);
                 setPicked([]);
+                setNote(null);
+                setTooShort(false);
               }}
               className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
                 blocked
@@ -252,6 +358,8 @@ export function BookingStep({
             onClick={() => {
               setDayIdx(i);
               setPicked([]);
+              setNote(null);
+              setTooShort(false);
             }}
             className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
               dayIdx === i
@@ -268,16 +376,26 @@ export function BookingStep({
       {mode === "hourly" ? (
         <section aria-label="시간 선택">
           <p className="mb-2 text-[13px] font-medium text-ink">
-            시간 선택 <span className="text-muted">(30분 단위, 연속 선택)</span>
+            시간 선택{" "}
+            <span className="text-muted">
+              (30분 단위 · 드래그/연속 선택 · 최소 2시간)
+            </span>
           </p>
-          <div className="flex gap-1.5 overflow-x-auto pb-1" role="group">
+          <div
+            className="flex gap-1.5 overflow-x-auto pb-1 select-none"
+            role="group"
+            onPointerDown={onChipPointerDown}
+            onPointerMove={onChipsPointerMove}
+          >
             {slots.map((s, i) => (
               <button
                 key={s.start.getTime()}
                 type="button"
+                data-chip-idx={i}
                 disabled={s.taken}
                 aria-pressed={pickedSet.has(i)}
-                onClick={() => tapChip(i)}
+                onClick={() => onChipClick(i)}
+                onKeyDown={(e) => onChipKeyDown(e, i)}
                 className={`min-h-[44px] shrink-0 rounded-chip border px-3 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
                   s.taken
                     ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink line-through"
@@ -290,6 +408,16 @@ export function BookingStep({
               </button>
             ))}
           </div>
+          {note && (
+            <p
+              role="status"
+              className={`mt-2 text-[12px] ${
+                tooShort ? "text-slot-conflict-ink" : "text-muted"
+              }`}
+            >
+              {note}
+            </p>
+          )}
         </section>
       ) : (
         <section
@@ -398,9 +526,9 @@ export function BookingStep({
                   )}&party=${party}&mode=${mode}`
                 : "#"
             }
-            aria-disabled={!selection}
+            aria-disabled={!canNext}
             className={`flex h-12 shrink-0 items-center rounded-control px-6 text-[15px] font-medium transition-colors ${
-              selection
+              canNext
                 ? "bg-accent text-surface hover:bg-accent-hover"
                 : "pointer-events-none bg-accent opacity-40"
             }`}

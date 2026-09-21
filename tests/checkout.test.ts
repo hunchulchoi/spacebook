@@ -76,6 +76,22 @@ describe("validateCheckout", () => {
     expect(res?.time).toBeTruthy();
   });
 
+  it("rejects hourly bookings under 2 hours", () => {
+    const res = validateCheckout({
+      ...valid,
+      endAt: "2030-06-01T11:00:00+09:00",
+    });
+    expect(res?.time).toBe("최소 2시간부터 예약할 수 있습니다");
+    // packages are exempt — fixed interval is validated elsewhere
+    expect(
+      validateCheckout({
+        ...valid,
+        mode: "day",
+        endAt: "2030-06-01T11:00:00+09:00",
+      })?.time,
+    ).toBeUndefined();
+  });
+
   it("rejects duration over 24h", () => {
     const res = validateCheckout({
       ...valid,

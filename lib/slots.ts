@@ -120,6 +120,70 @@ export function nextChipPick(
   return [i];
 }
 
+/** Minimum booking length per spec: 2 hours = four 30-min chips. */
+export const MIN_BOOKING_SLOTS = 4;
+
+/**
+ * Drag selection: contiguous range between the anchor (pointerdown) and
+ * the hovered chip. Taken chips cannot be crossed — the range clamps at
+ * the first taken chip on the drag side. Returns [] when the anchor
+ * itself is unavailable.
+ */
+export function dragPick(
+  anchor: number,
+  hover: number,
+  slots: Slot[],
+): number[] {
+  if (anchor < 0 || anchor >= slots.length || slots[anchor].taken) return [];
+  let end = hover;
+  if (hover > anchor) {
+    for (let i = anchor; i <= hover && i < slots.length; i++) {
+      if (slots[i].taken) {
+        end = i - 1;
+        break;
+      }
+    }
+    if (end >= slots.length) end = slots.length - 1;
+  } else {
+    for (let i = anchor; i >= hover && i >= 0; i--) {
+      if (slots[i].taken) {
+        end = i + 1;
+        break;
+      }
+    }
+    if (end < 0) end = 0;
+  }
+  const s = Math.min(anchor, end);
+  const e = Math.max(anchor, end);
+  const out: number[] = [];
+  for (let i = s; i <= e; i++) out.push(i);
+  return out;
+}
+
+/**
+ * Auto-expand a sub-2h selection to the minimum length. Deterministic:
+ * extend the end first (next valid boundary), then the start. Returns
+ * `ok: false` when adjacent taken/edge chips make 2h impossible — the
+ * caller keeps the raw selection and explains the failure inline.
+ */
+export function expandToMin(
+  picked: number[],
+  slots: Slot[],
+  minSlots: number = MIN_BOOKING_SLOTS,
+): { picked: number[]; adjusted: boolean; ok: boolean } {
+  if (picked.length === 0) return { picked, adjusted: false, ok: false };
+  if (picked.length >= minSlots) return { picked, adjusted: false, ok: true };
+  let lo = Math.min(...picked);
+  let hi = Math.max(...picked);
+  while (hi - lo + 1 < minSlots && hi + 1 < slots.length && !slots[hi + 1].taken)
+    hi++;
+  while (hi - lo + 1 < minSlots && lo - 1 >= 0 && !slots[lo - 1].taken) lo--;
+  if (hi - lo + 1 < minSlots) return { picked, adjusted: false, ok: false };
+  const next: number[] = [];
+  for (let i = lo; i <= hi; i++) next.push(i);
+  return { picked: next, adjusted: true, ok: true };
+}
+
 /** A selection is bookable only if it overlaps no existing booking. */
 export function isAvailable(sel: Interval, bookings: Interval[]): boolean {
   const s = sel.start.getTime();
