@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  /* Warm Ops — base */
+  --canvas: #f7f5f2;
+  --surface: #ffffff;
+  --border: #e7e5e4;
+  --ink: #1c1917;
+  --muted: #78716c;
+
+  /* Warm Ops — accent (teal) */
+  --accent: #0f766e;
+  --accent-hover: #0d9488;
+  --accent-soft: #ccfbf1;
+
+  /* Warm Ops — slot states */
+  --slot-available-bg: #ecfdf5;
+  --slot-available-ink: #065f46;
+  --slot-available-border: #a7f3d0;
+  --slot-booked-bg: #dbeafe;
+  --slot-booked-ink: #1e40af;
+  --slot-booked-border: #bfdbfe;
+  --slot-inuse-bg: #fef3c7;
+  --slot-inuse-ink: #92400e;
+  --slot-inuse-border: #fde68a;
+  --slot-buffer-bg: #f5f5f4;
+  --slot-buffer-ink: #78716c;
+  --slot-package-bg: #e0f2fe;
+  --slot-package-ink: #0369a1;
+  --slot-package-border: #bae6fd;
+  --slot-blocked-bg: #e7e5e4;
+  --slot-blocked-ink: #57534e;
+  --slot-conflict-bg: #fee2f2;
+  --slot-conflict-ink: #9d174d;
+  --slot-conflict-border: #fecdd3;
+
+  /* Radius */
+  --radius-card: 16px;
+  --radius-chip: 10px;
+  --radius-control: 12px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-modal:
+    0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-slot-available-bg: var(--slot-available-bg);
+  --color-slot-available-ink: var(--slot-available-ink);
+  --color-slot-available-border: var(--slot-available-border);
+  --color-slot-booked-bg: var(--slot-booked-bg);
+  --color-slot-booked-ink: var(--slot-booked-ink);
+  --color-slot-booked-border: var(--slot-booked-border);
+  --color-slot-inuse-bg: var(--slot-inuse-bg);
+  --color-slot-inuse-ink: var(--slot-inuse-ink);
+  --color-slot-inuse-border: var(--slot-inuse-border);
+  --color-slot-buffer-bg: var(--slot-buffer-bg);
+  --color-slot-buffer-ink: var(--slot-buffer-ink);
+  --color-slot-package-bg: var(--slot-package-bg);
+  --color-slot-package-ink: var(--slot-package-ink);
+  --color-slot-package-border: var(--slot-package-border);
+  --color-slot-blocked-bg: var(--slot-blocked-bg);
+  --color-slot-blocked-ink: var(--slot-blocked-ink);
+  --color-slot-conflict-bg: var(--slot-conflict-bg);
+  --color-slot-conflict-ink: var(--slot-conflict-ink);
+  --color-slot-conflict-border: var(--slot-conflict-border);
+
+  --radius-card: var(--radius-card);
+  --radius-chip: var(--radius-chip);
+  --radius-control: var(--radius-control);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-modal: var(--shadow-modal);
+
+  --font-sans: "Pretendard", var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
