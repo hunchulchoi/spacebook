@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+/**
+ * SPACEBOOK-26 — slot selection is a client-state transition, never a
+ * document navigation. Proves: (a) chip interaction only touches the
+ * History API, (b) back/forward restores or recovers the selection,
+ * (c) availability refresh patches chips in place with loading/error
+ * affordances.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  act,
+  waitFor,
+} from "@testing-library/react";
+import { createElement, Fragment } from "react";
+import { BookingStep } from "@/components/booking-step";
+import { ToastHost } from "@/components/toast";
+
+const H = 3600_000;
+const d0 = Date.UTC(2030, 0, 5, 15, 0, 0); // KST 2030-01-06 00:00
+const d1 = d0 + 24 * H;
+
+const props = {
+  roomId: "r1",
+  roomName: "A룸",
+  capacity: 6,
+  hourlyPrice: 15000,
+  openHour: 9,
+  closeHour: 18,
+  dayStartsUtcMs: [d0, d1] as [number, number],
+  nowMs: d0, // KST midnight — every chip is in the future
+  bookings: [
+    {
+      start: new Date(d0 + 12 * H).toISOString(),
+      end: new Date(d0 + 13 * H).toISOString(),
+      status: "confirmed",
+    },
+  ],
+};
+
+const chip = (label: string) =>
+  screen.getByRole("button", { name: label }) as HTMLButtonElement;
+
+const iso = (kstHour: number) => new Date(d0 + kstHour * H).toISOString();
+
+function mount(el = createElement(BookingStep, props)) {
+  return render(createElement(Fragment, null, el, createElement(ToastHost)));
+}
+
+describe("SPACEBOOK-26 no-reload slot selection", () => {
+  beforeEach(() => {
+    history.replaceState(null, "", "/book/r1");
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("chip selection updates URL via History API — no document navigation", async () => {
+    const pagehide = vi.fn();
+    const unload = vi.fn();
+    const beforeunload = vi.fn();
+    window.addEventListener("pagehide", pagehide);
+    window.addEventListener("unload", unload);
+    window.addEventListener("beforeunload", beforeunload);
+    const pushSpy = vi.spyOn(history, "pushState");
+
+    mount();
+    const c9 = chip("09:00");
+    c9.focus();
+    fireEvent.click(c9); // expands to the 2h minimum: 09:00–11:00
+
+    // in-place update: URL carries the selection, path unchanged
+    expect(location.pathname).toBe("/book/r1");
+    expect(location.search).toContain(`start=${encodeURIComponent(iso(9))}`);
+    expect(location.search).toContain(`end=${encodeURIComponent(iso(11))}`);
+    expect(pushSpy).toHaveBeenCalled();
+
+    // no document lifecycle events fired — the page was never replaced
+    expect(pagehide).not.toHaveBeenCalled();
+    expect(unload).not.toHaveBeenCalled();
+    expect(beforeunload).not.toHaveBeenCalled();
+
+    // focus stays on the chip; summary/price update in place
+    expect(document.activeElement).toBe(c9);
+    expect(chip("09:00").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("10:30").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByText(/09:00–11:00/).length).toBeGreaterThan(0);
+    // chips are buttons, not submit controls or links
+    expect(chip("09:00").getAttribute("type")).toBe("button");
+  });
+
+  it("changing the selection keeps entered state — no form reset", () => {
+    mount();
+    fireEvent.click(chip("09:00"));
+    fireEvent.click(screen.getByRole("button", { name: "인원 증가" }));
+    fireEvent.click(chip("13:00")); // re-pick elsewhere
+
+    expect(chip("13:00").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("5명")).toBeTruthy(); // party preserved
+    expect(screen.getAllByText(/13:00–15:00/).length).toBeGreaterThan(0);
+  });
+
+  it("browser back/forward restores the selection from URL state", () => {
+    mount();
+    fireEvent.click(chip("13:00")); // 13:00–15:00 committed + pushed
+
+    // simulate back: earlier entry's URL + popstate
+    act(() => {
+      history.replaceState(
+        null,
+        "",
+        `/book/r1?room=r1&mode=hourly&day=0&party=4&start=${encodeURIComponent(iso(9))}&end=${encodeURIComponent(iso(11))}`,
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    for (const t of ["09:00", "09:30", "10:00", "10:30"]) {
+      expect(chip(t).getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(chip("13:00").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getAllByText(/09:00–11:00/).length).toBeGreaterThan(0);
+  });
+
+  it("popstate with an un-restorable selection shows inline recovery guidance", () => {
+    mount();
+    act(() => {
+      history.replaceState(
+        null,
+        "",
+        "/book/r1?room=r1&mode=hourly&day=0&party=4&start=not-a-date&end=bogus",
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(screen.getByText(/다시 선택|복원할 수 없습니다/)).toBeTruthy();
+    // unusable selection must not enable the CTA
+    const next = screen.getByRole("link", { name: "다음" });
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("availability refresh patches chips in place — no reload, with busy state", async () => {
+    let resolveFetch!: (r: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((res) => {
+          resolveFetch = res;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mount(createElement(BookingStep, { ...props, bookings: [] }));
+
+    const btn = screen.getByRole("button", { name: /새로고침/ });
+    fireEvent.click(btn);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/rooms/r1/availability"),
+      expect.anything(),
+    );
+    // loading affordance while the request is in flight
+    expect(btn.getAttribute("aria-busy")).toBe("true");
+
+    const pagehide = vi.fn();
+    window.addEventListener("pagehide", pagehide);
+    await act(async () => {
+      resolveFetch(
+        new Response(
+          JSON.stringify({
+            serverNow: new Date(d0).toISOString(),
+            bookings: [
+              {
+                start: iso(14),
+                end: iso(15),
+                status: "confirmed",
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    });
+
+    // chip updated in place — document never navigated
+    await waitFor(() => expect(chip("14:00").disabled).toBe(true));
+    expect(chip("14:30").disabled).toBe(true);
+    expect(chip("15:00").disabled).toBe(false);
+    expect(pagehide).not.toHaveBeenCalled();
+    expect(location.pathname).toBe("/book/r1");
+    expect(btn.getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("a selection invalidated by refresh is flagged inline and blocked", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            serverNow: new Date(d0).toISOString(),
+            bookings: [{ start: iso(13), end: iso(16), status: "confirmed" }],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    mount(createElement(BookingStep, { ...props, bookings: [] }));
+    fireEvent.click(chip("13:00")); // 13:00–15:00
+    expect(screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: /새로고침/ }));
+    await waitFor(() =>
+      expect(screen.getByText(/다른 예약|다시 확인/)).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("refresh failure surfaces an in-app toast, not a native dialog", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /새로고침/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/불러오지 못했습니다|실패/);
+  });
+});
