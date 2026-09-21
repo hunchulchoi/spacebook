@@ -13,13 +13,22 @@
 ## 설계 결정
 
 - **반응형 네비**: 데스크톱 sticky header + `sm:` 이하 bottom tab bar. 접근성 `aria-label`/`aria-current="page"`.
-- **최장 매치 활성화**: `/book/lookup/abc`에서는 `/book/lookup`만 활성 (`/book` 중복 활성 방지).
+- **최장 매치 활성화**: `/book/lookup/abc`에서는 `/book/lookup`만 활성 (`/book` 중복 활성 방지). `activeHref()` export + 단위 테스트.
+- **a11y**: `aria-current="page"`, `focus-visible` accent 아웃라인, 모바일 탭 `min-h-[48px]` + `pb-[env(safe-area-inset-bottom)]`.
+- **헤더 폭**: `maxWidth` prop — customer 640 / admin 1200 콘텐츠 폭과 일치.
+- **`/admin`** → `/admin/grid` 리다이렉트.
 - **순수/래퍼 분리**: `SiteNav`는 props만 받아 SSR 테스트 가능, `AppNav`가 `usePathname` 주입.
 - **vitest + vite8(oxc)**: `jsx: preserve` tsconfig 충돌 → `vitest.config.ts`에 `oxc.jsx.runtime: 'automatic'` 설정.
 
 ## 검증
 
-- `npm test` → 19/19 통과
+- `npm test` → 24/24 통과 (redirect digest, activeHref 엣지, aria-current href 정확성, raw 팔레트 가드 확장)
 - dev 서버: `/`→307 `/book`, `/book`·`/book/lookup`·`/admin/grid`·`/admin/bookings` → 200
-- `tsc --noEmit`, `eslint` → clean
+- `tsc --noEmit`, `eslint`, `next build` → clean
+
+## 3-에이전트 리뷰 반영
+
+- safe-area-inset + 48px 터치 타겟, focus-visible 링, `/` href 엣지 가드
+- 헤더 컨테이너 폭 prop, `/admin` bare 경로 리다이렉트
+- 테스트: redirect 검증, unmatched→0, aria-current가 올바른 href에 부착 assert, 팔레트 가드 정규식 확장(bg/border/ring/outline)
 - Warm Ops 토큰만 사용, `window.alert/confirm/prompt` 없음

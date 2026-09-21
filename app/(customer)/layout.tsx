@@ -8,7 +8,7 @@ export default function CustomerLayout({
 }) {
   return (
     <>
-      <AppNav items={CUSTOMER_NAV} />
+      <AppNav items={CUSTOMER_NAV} maxWidth={640} />
       <main className="mx-auto w-full max-w-[640px] px-4 pb-20 pt-6 sm:pb-6">
         {children}
       </main>
