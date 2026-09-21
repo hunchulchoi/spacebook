@@ -15,6 +15,7 @@ import {
   type PackageKey,
 } from "@/lib/slots";
 import { feeBreakdown, PACKAGE_PRICE } from "@/lib/pricing";
+import { pushToast } from "@/lib/toast-store";
 
 type Mode = "hourly" | PackageKey;
 
@@ -52,12 +53,22 @@ function fmtMD(d: Date): string {
   }).format(d);
 }
 
-function readInitFromUrl(): {
+interface UrlState {
   mode: Mode;
   dayIdx: number;
   party: number | null;
-} {
-  const def = { mode: "hourly" as Mode, dayIdx: 0, party: null };
+  start: string | null;
+  end: string | null;
+}
+
+function readInitFromUrl(): UrlState {
+  const def: UrlState = {
+    mode: "hourly",
+    dayIdx: 0,
+    party: null,
+    start: null,
+    end: null,
+  };
   if (typeof window === "undefined") return def;
   const p = new URLSearchParams(window.location.search);
   const mode = p.get("mode");
@@ -77,16 +88,16 @@ function readInitFromUrl(): {
         : Number.isFinite(party) && party >= 1
           ? Math.floor(party)
           : 1,
+    start: p.get("start"),
+    end: p.get("end"),
   };
 }
 
 // URL init must run post-mount — reading window.location during render
 // makes the client tree differ from the SSR tree (hydration mismatch).
-function useUrlInit(
-  apply: (v: { mode: Mode; dayIdx: number; party: number | null }) => void,
-) {
+function useUrlInit(apply: () => void) {
   useEffect(() => {
-    apply(readInitFromUrl());
+    apply();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
@@ -108,6 +119,8 @@ export interface BookingStepProps {
   bufferMinutes?: number;
   /** injectable for tests; default Date.now() */
   nowMs?: number;
+  /** availability auto-refresh interval; 0 disables (tests) */
+  refreshMs?: number;
 }
 
 export function BookingStep({
@@ -122,10 +135,15 @@ export function BookingStep({
   bookings,
   bufferMinutes = 0,
   nowMs,
+  refreshMs = 30_000,
 }: BookingStepProps) {
   const [mode, setMode] = useState<Mode>("hourly");
   const [dayIdx, setDayIdx] = useState(0);
   const [picked, setPicked] = useState<number[]>([]);
+  /** live availability — starts from SSR props, patched by refresh */
+  const [liveBookings, setLiveBookings] = useState(bookings);
+  const [serverNowMs, setServerNowMs] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   /** inline guide after an auto-expansion or a failed one */
   const [note, setNote] = useState<string | null>(null);
   /** selection exists but can't reach the 2h minimum */
@@ -139,14 +157,14 @@ export function BookingStep({
   } | null>(null);
   /** suppress the synthetic click that follows a drag release on a chip */
   const suppressClick = useRef<{ idx: number; at: number } | null>(null);
+  /** "push" marks a committed change (one history entry per user action);
+   *  "replace" covers in-progress drags and party tweaks. */
+  const navIntent = useRef<"push" | "replace">("replace");
+  /** ignores out-of-order availability responses */
+  const refreshSeq = useRef(0);
   // spec default: 기준 4인 counter (clamped to capacity)
   const [party, setParty] = useState(() => Math.min(4, capacity));
-  useUrlInit((v) => {
-    setMode(v.mode);
-    setDayIdx(v.dayIdx);
-    if (v.party !== null) setParty(Math.min(v.party, capacity));
-  });
-  const now = nowMs ?? Date.now();
+  const now = nowMs ?? serverNowMs ?? Date.now();
 
   const dayStart = dayStartsUtcMs[dayIdx];
   // live bookings hold the room for bufferMinutes after checkout, and
@@ -156,14 +174,14 @@ export function BookingStep({
   // only their own range.
   const bookedIntervals = useMemo<Interval[]>(
     () =>
-      bookings.map((b) => {
+      liveBookings.map((b) => {
         const pad = (b.status === "blocked" ? 0 : bufferMinutes) * 60_000;
         return {
           start: new Date(new Date(b.start).getTime() - pad),
           end: new Date(new Date(b.end).getTime() + pad),
         };
       }),
-    [bookings, bufferMinutes],
+    [liveBookings, bufferMinutes],
   );
 
   const slots = useMemo(
@@ -211,7 +229,70 @@ export function BookingStep({
   const selStartIso = selection?.start.toISOString() ?? "";
   const selEndIso = selection?.end.toISOString() ?? "";
 
-  // URL-safe selection state (no full reload)
+  /**
+   * Restore mode/day/party/selection from the current URL. Runs on mount
+   * (shared links) and on popstate (back/forward). A start/end that no
+   * longer maps to free contiguous chips is dropped with inline recovery
+   * guidance rather than a reload or a broken selection.
+   */
+  function applyUrlState() {
+    const v = readInitFromUrl();
+    setMode(v.mode);
+    setDayIdx(v.dayIdx);
+    if (v.party !== null) setParty(Math.min(v.party, capacity));
+    setTooShort(false);
+    setNote(null);
+    if (v.mode !== "hourly" || !v.start || !v.end) {
+      setPicked([]);
+      return;
+    }
+    const startMs = Date.parse(v.start);
+    const endMs = Date.parse(v.end);
+    const dayStartMs = dayStartsUtcMs[v.dayIdx] ?? dayStartsUtcMs[0];
+    const target = buildSlots({
+      openHour,
+      closeHour,
+      dayStartUtcMs: dayStartMs,
+      bookings: bookedIntervals,
+      nowMs: v.dayIdx === 0 ? now : undefined,
+    });
+    const idx = target
+      .map((s, i) =>
+        s.start.getTime() >= startMs && s.end.getTime() <= endMs ? i : -1,
+      )
+      .filter((i) => i >= 0);
+    const valid =
+      Number.isFinite(startMs) &&
+      Number.isFinite(endMs) &&
+      endMs > startMs &&
+      idx.length > 0 &&
+      target[idx[0]].start.getTime() === startMs &&
+      target[idx[idx.length - 1]].end.getTime() === endMs &&
+      idx.every((x, k) => k === 0 || x === idx[k - 1] + 1) &&
+      idx.every((i) => !target[i].taken);
+    setPicked(valid ? idx : []);
+    if (!valid) {
+      setNote("이전 선택을 복원할 수 없습니다 — 시간을 다시 선택해 주세요");
+    }
+  }
+
+  const applyRef = useRef(applyUrlState);
+  applyRef.current = applyUrlState;
+
+  useUrlInit(() => applyRef.current());
+
+  // back/forward → re-read the entry's URL and restore client state
+  useEffect(() => {
+    const onPop = () => applyRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  /**
+   * URL mirrors committed state for share/back navigation — History API
+   * only, never a document reload. Committed picks push one entry each;
+   * in-progress drags and counter tweaks replace the current entry.
+   */
   useEffect(() => {
     const p = new URLSearchParams();
     p.set("room", roomId);
@@ -222,14 +303,76 @@ export function BookingStep({
       p.set("start", selStartIso);
       p.set("end", selEndIso);
     }
-    window.history.replaceState(null, "", `?${p.toString()}`);
+    const url = `?${p.toString()}`;
+    if (window.location.search === url) {
+      navIntent.current = "replace";
+      return;
+    }
+    if (navIntent.current === "push") {
+      window.history.pushState({ sb: 1 }, "", url);
+    } else {
+      window.history.replaceState({ sb: 1 }, "", url);
+    }
+    navIntent.current = "replace";
   }, [mode, dayIdx, party, selStartIso, selEndIso, roomId]);
+
+  /**
+   * Availability refresh — patches chip state in place. Manual button,
+   * window focus, and a light interval while visible; failures surface
+   * as an in-app toast, never a dialog or reload.
+   */
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  refreshRef.current = async () => {
+    const seq = ++refreshSeq.current;
+    setRefreshing(true);
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(roomId)}/availability`,
+        { headers: { accept: "application/json" } },
+      );
+      if (!res.ok) throw new Error(`availability ${res.status}`);
+      const data = (await res.json()) as {
+        serverNow?: string;
+        bookings?: { start: string; end: string; status: string }[];
+      };
+      if (seq !== refreshSeq.current) return;
+      if (Array.isArray(data.bookings)) setLiveBookings(data.bookings);
+      const t = data.serverNow ? Date.parse(data.serverNow) : NaN;
+      if (Number.isFinite(t)) setServerNowMs(t);
+    } catch {
+      if (seq === refreshSeq.current) {
+        pushToast({
+          kind: "error",
+          message: "예약 현황을 불러오지 못했습니다 — 잠시 후 다시 시도해 주세요",
+        });
+      }
+    } finally {
+      if (seq === refreshSeq.current) setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (refreshMs <= 0) return;
+    const tick = () => {
+      if (!document.hidden) void refreshRef.current();
+    };
+    const onFocus = () => void refreshRef.current();
+    const t = setInterval(tick, refreshMs);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [refreshMs]);
 
   /**
    * Commit a raw chip pick: enforce the 2h minimum by expanding to the
    * next valid boundary, and always explain the change inline.
    */
   function commitPick(next: number[], slotList = slots) {
+    navIntent.current = "push";
     if (next.length === 0) {
       setPicked([]);
       setTooShort(false);
@@ -337,7 +480,13 @@ export function BookingStep({
   }
 
   const pickedSet = new Set(picked);
-  const canNext = selection !== null && !tooShort;
+  /** a refresh may have given the room to someone else mid-selection —
+   *  either the interval now overlaps, or (hourly) a picked chip flipped
+   *  to taken so the selection can no longer be built at all */
+  const selectionConflict =
+    (mode === "hourly" && picked.length > 0 && selection === null) ||
+    (selection !== null && !isAvailable(selection, bookedIntervals));
+  const canNext = selection !== null && !tooShort && !selectionConflict;
 
   return (
     <div className="space-y-6 pb-28">
@@ -359,6 +508,7 @@ export function BookingStep({
               aria-pressed={mode === m}
               disabled={blocked}
               onClick={() => {
+                navIntent.current = "push";
                 setMode(m);
                 setPicked([]);
                 setNote(null);
@@ -386,6 +536,7 @@ export function BookingStep({
             type="button"
             aria-pressed={dayIdx === i}
             onClick={() => {
+              navIntent.current = "push";
               setDayIdx(i);
               setPicked([]);
               setNote(null);
@@ -400,6 +551,19 @@ export function BookingStep({
             {i === 0 ? "오늘" : "내일"} · {fmtMD(new Date(d))}
           </button>
         ))}
+      </div>
+
+      {/* in-place availability refresh — never a reload */}
+      <div className="flex items-center justify-end gap-2 text-[12px] text-muted">
+        <span aria-live="polite">{refreshing ? "예약 현황 확인 중…" : ""}</span>
+        <button
+          type="button"
+          aria-busy={refreshing}
+          onClick={() => void refreshRef.current()}
+          className="flex min-h-[44px] items-center gap-1 rounded-chip border border-border bg-surface px-3 py-2 text-[12px] font-medium text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+        >
+          <span aria-hidden="true">↻</span> 새로고침
+        </button>
       </div>
 
       {/* hourly slot chips */}
@@ -478,6 +642,12 @@ export function BookingStep({
               : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지 · ${PKG_HOURS[mode as PackageKey]}`}
           </p>
         </section>
+      )}
+
+      {selectionConflict && (
+        <p role="status" className="text-[12px] text-slot-conflict-ink">
+          선택한 시간에 방금 다른 예약이 생겼습니다 — 시간을 다시 확인해 주세요
+        </p>
       )}
 
       {/* party size stepper */}

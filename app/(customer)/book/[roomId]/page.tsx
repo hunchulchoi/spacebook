@@ -1,22 +1,10 @@
-import { eq, and, lt, gt, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { createDb, schema } from "@/db";
 import { BookingStep } from "@/components/booking-step";
+import { bookingWindow, listRoomBookings } from "@/lib/availability";
 
 export const dynamic = "force-dynamic";
-
-const KST = 9 * 3600_000;
-
-/** KST-midnight (as UTC ms) for today and tomorrow. */
-function kstDayStarts(now = new Date()): [number, number] {
-  const kstNow = new Date(now.getTime() + KST);
-  const today = Date.UTC(
-    kstNow.getUTCFullYear(),
-    kstNow.getUTCMonth(),
-    kstNow.getUTCDate(),
-  ) - KST;
-  return [today, today + 24 * 3600_000];
-}
 
 export default async function RoomBookingPage({
   params,
@@ -43,24 +31,13 @@ export default async function RoomBookingPage({
     .from(schema.branches)
     .where(eq(schema.branches.id, room.branchId));
 
-  const [d0, d1] = kstDayStarts();
-  const windowEnd = new Date(d1 + 32 * 3600_000); // overnight package tail
+  const {
+    dayStarts: [d0, d1],
+    from,
+    to,
+  } = bookingWindow();
 
-  const bookings = await db
-    .select({
-      start: schema.slotBookings.startAt,
-      end: schema.slotBookings.endAt,
-      status: schema.slotBookings.status,
-    })
-    .from(schema.slotBookings)
-    .where(
-      and(
-        eq(schema.slotBookings.roomId, room.id),
-        lt(schema.slotBookings.startAt, windowEnd),
-        gt(schema.slotBookings.endAt, new Date(d0)),
-        ne(schema.slotBookings.status, "cancelled"),
-      ),
-    );
+  const bookings = await listRoomBookings(db, room.id, from, to);
 
   return (
     <BookingStep

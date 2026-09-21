@@ -325,10 +325,18 @@ run("extend booking +1h (DB)", () => {
 
   it("overnight bookings can extend only up to next-day openHour", async () => {
     // 야간 패키지처럼 자정을 넘기는 예약 — 직접 삽입(정규 생성은 당일만)
-    const [cust] = await db
+    // 공유 dev DB 재실행 안전: 남아 있는 고객 행을 재사용한다
+    let [cust] = await db
       .insert(schema.customers)
       .values({ name: "야간", phone: "01066660001" })
+      .onConflictDoNothing({ target: schema.customers.phone })
       .returning();
+    if (!cust) {
+      [cust] = await db
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.phone, "01066660001"));
+    }
     const [bk] = await db
       .insert(schema.slotBookings)
       .values({
