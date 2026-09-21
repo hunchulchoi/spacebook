@@ -1,0 +1,294 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import {
+  parseBookingFilters,
+  kstDayStartMs,
+  formatKst,
+  csvCell,
+  bookingsToCsv,
+  csvFilename,
+  fetchBookingRows,
+  type BookingRow,
+} from "@/lib/admin-bookings";
+import { AdminBookingsTable } from "@/components/admin-bookings-table";
+
+const UUID = "123e4567-e89b-42d3-a456-426614174000";
+
+describe("parseBookingFilters", () => {
+  it("empty params -> no filters", () => {
+    expect(parseBookingFilters({})).toEqual({});
+  });
+
+  it("accepts a valid status, rejects unknown", () => {
+    expect(parseBookingFilters({ status: "confirmed" }).status).toBe(
+      "confirmed",
+    );
+    expect(parseBookingFilters({ status: "bogus" }).status).toBeUndefined();
+    expect(
+      parseBookingFilters({ status: ["confirmed", "cancelled"] }).status,
+    ).toBeUndefined();
+  });
+
+  it("accepts YYYY-MM-DD dates, rejects garbage", () => {
+    const f = parseBookingFilters({ from: "2030-06-01", to: "2030-06-30" });
+    expect(f.from).toBe("2030-06-01");
+    expect(f.to).toBe("2030-06-30");
+    expect(parseBookingFilters({ from: "06/01" }).from).toBeUndefined();
+    expect(parseBookingFilters({ from: "2030-13-40" }).from).toBeUndefined();
+    expect(parseBookingFilters({ from: "2030-02-30" }).from).toBeUndefined();
+  });
+
+  it("swaps from/to when inverted", () => {
+    const f = parseBookingFilters({ from: "2030-06-30", to: "2030-06-01" });
+    expect(f.from).toBe("2030-06-01");
+    expect(f.to).toBe("2030-06-30");
+  });
+
+  it("accepts a uuid branch, rejects non-uuid", () => {
+    expect(parseBookingFilters({ branch: UUID }).branchId).toBe(UUID);
+    expect(
+      parseBookingFilters({ branch: "not-a-uuid" }).branchId,
+    ).toBeUndefined();
+  });
+});
+
+describe("kstDayStartMs / formatKst", () => {
+  it("KST midnight is 15:00 UTC of the previous day", () => {
+    expect(kstDayStartMs("2030-06-01")).toBe(Date.UTC(2030, 4, 31, 15));
+  });
+
+  it("formatKst renders KST wall time", () => {
+    // 2030-06-01 00:00 KST = 2030-05-31 15:00 UTC
+    expect(formatKst(new Date(Date.UTC(2030, 4, 31, 15)))).toBe(
+      "2030-06-01 00:00",
+    );
+    expect(formatKst(new Date(Date.UTC(2030, 4, 31, 15, 30, 45)))).toBe(
+      "2030-06-01 00:30",
+    );
+  });
+});
+
+describe("csvCell", () => {
+  it("passes through plain values", () => {
+    expect(csvCell("abc")).toBe("abc");
+    expect(csvCell(123)).toBe("123");
+  });
+
+  it("quotes comma/quote/newline and doubles inner quotes", () => {
+    expect(csvCell("a,b")).toBe('"a,b"');
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(csvCell("a\nb")).toBe('"a\nb"');
+    expect(csvCell("a\rb")).toBe('"a\rb"');
+  });
+
+  it("guards spreadsheet formula injection", () => {
+    expect(csvCell("=1+1")).toBe("'=1+1");
+    expect(csvCell("+cmd")).toBe("'+cmd");
+    expect(csvCell("@x")).toBe("'@x");
+    expect(csvCell("-9")).toBe("'-9");
+  });
+});
+
+describe("bookingsToCsv", () => {
+  const rows: BookingRow[] = [
+    {
+      id: "bk-1",
+      roomName: "A룸",
+      branchName: "강남점",
+      startAt: new Date(Date.UTC(2030, 4, 31, 15)), // 2030-06-01 00:00 KST
+      endAt: new Date(Date.UTC(2030, 4, 31, 17)),
+      guestName: "홍길동",
+      status: "confirmed",
+      totalPrice: 40000,
+    },
+    {
+      id: "bk-2",
+      roomName: "B룸, 큰방",
+      branchName: "강남점",
+      startAt: new Date(Date.UTC(2030, 5, 1, 1)),
+      endAt: new Date(Date.UTC(2030, 5, 1, 3)),
+      guestName: null,
+      status: "blocked",
+      totalPrice: 0,
+    },
+  ];
+
+  it("emits the spec header then one line per row", () => {
+    const csv = bookingsToCsv(rows);
+    const lines = csv.trimEnd().split(/\r\n/);
+    expect(lines[0]).toBe("id,room,start,end,guest,status,amount");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toBe(
+      "bk-1,A룸,2030-06-01 00:00,2030-06-01 02:00,홍길동,confirmed,40000",
+    );
+  });
+
+  it("escapes commas and renders null guest as empty", () => {
+    const csv = bookingsToCsv(rows);
+    const lines = csv.trimEnd().split(/\r\n/);
+    expect(lines[2]).toBe(
+      'bk-2,"B룸, 큰방",2030-06-01 10:00,2030-06-01 12:00,,blocked,0',
+    );
+  });
+
+  it("empty rows -> header only", () => {
+    expect(bookingsToCsv([])).toBe("id,room,start,end,guest,status,amount\r\n");
+  });
+});
+
+describe("csvFilename", () => {
+  it("stamps the KST date", () => {
+    const now = new Date(Date.UTC(2030, 5, 1, 16)); // 2030-06-02 01:00 KST
+    expect(csvFilename(now)).toBe("spacebook-bookings-20300602.csv");
+  });
+});
+
+describe("AdminBookingsTable", () => {
+  const html = renderToStaticMarkup(
+    createElement(AdminBookingsTable, {
+      rows: [
+        {
+          id: "bk-1",
+          roomName: "A룸",
+          branchName: "강남점",
+          start: "2030-06-01 10:00",
+          end: "2030-06-01 12:00",
+          guest: "홍길동",
+          status: "confirmed",
+          amount: 40000,
+        },
+        {
+          id: "bk-2",
+          roomName: "B룸",
+          branchName: "강남점",
+          start: "2030-06-02 10:00",
+          end: "2030-06-02 11:00",
+          guest: null,
+          status: "cancelled",
+          amount: 20000,
+        },
+      ],
+    }),
+  );
+
+  it("renders spec columns and row data", () => {
+    for (const h of ["예약 ID", "룸", "시작", "종료", "예약자", "상태", "금액"]) {
+      expect(html).toContain(h);
+    }
+    expect(html).toContain("A룸");
+    expect(html).toContain("홍길동");
+    expect(html).toContain("40,000");
+    expect(html).toContain("예약 확정");
+    expect(html).toContain("취소됨");
+  });
+
+  it("null guest renders a dash", () => {
+    expect(html).toContain("—");
+  });
+
+  it("empty state row when no bookings", () => {
+    const empty = renderToStaticMarkup(
+      createElement(AdminBookingsTable, { rows: [] }),
+    );
+    expect(empty).toContain("조건에 맞는 예약이 없습니다");
+  });
+
+  it("no raw palette classes, no native dialogs", () => {
+    expect(html).not.toMatch(
+      /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
+    );
+    expect(html).not.toMatch(/window\.(alert|confirm|prompt)/);
+  });
+});
+
+// --- DB-backed query tests (skipped without DATABASE_URL) ---
+process.loadEnvFile?.();
+const url = process.env.DATABASE_URL;
+const run = url ? describe : describe.skip;
+
+run("fetchBookingRows (DB)", () => {
+  const client = postgres(url!, { prepare: false });
+  const db = drizzle(client, { schema });
+
+  let branchId: string;
+  let roomId: string;
+  let customerId: string;
+
+  beforeAll(async () => {
+    const [b] = await db
+      .insert(schema.branches)
+      .values({ name: "test-branch-m5" })
+      .returning();
+    branchId = b.id;
+    const [r] = await db
+      .insert(schema.rooms)
+      .values({ branchId, name: "room-m5", hourlyPrice: 10000 })
+      .returning();
+    roomId = r.id;
+    const [c] = await db
+      .insert(schema.customers)
+      .values({ name: "김예약", phone: "010-5555-0001" })
+      .returning();
+    customerId = c.id;
+
+    const seed = (s: string, e: string, status: string, cid?: string) =>
+      db.insert(schema.slotBookings).values({
+        branchId,
+        roomId,
+        customerId: cid,
+        startAt: new Date(s),
+        endAt: new Date(e),
+        status,
+        partySize: 2,
+        totalPrice: 20000,
+      });
+
+    await seed("2031-08-01T10:00:00+09:00", "2031-08-01T12:00:00+09:00", "confirmed", customerId);
+    await seed("2031-08-01T13:00:00+09:00", "2031-08-01T14:00:00+09:00", "cancelled", customerId);
+    await seed("2031-08-02T10:00:00+09:00", "2031-08-02T11:00:00+09:00", "blocked");
+    await seed("2031-08-05T10:00:00+09:00", "2031-08-05T11:00:00+09:00", "confirmed", customerId);
+  });
+
+  afterAll(async () => {
+    await db.delete(schema.branches).where(eq(schema.branches.id, branchId));
+    await db.delete(schema.customers).where(eq(schema.customers.id, customerId));
+    await client.end();
+  });
+
+  it("returns rows with room/guest joined, newest first", async () => {
+    const rows = await fetchBookingRows(db, { branchId });
+    expect(rows.length).toBe(4);
+    expect(rows[0].startAt.getTime()).toBeGreaterThan(
+      rows[1].startAt.getTime(),
+    );
+    expect(rows[0].roomName).toBe("room-m5");
+    expect(rows[0].guestName).toBe("김예약");
+    expect(rows[0].branchName).toBe("test-branch-m5");
+  });
+
+  it("filters by status", async () => {
+    const rows = await fetchBookingRows(db, { branchId, status: "confirmed" });
+    expect(rows.length).toBe(2);
+    expect(rows.every((r) => r.status === "confirmed")).toBe(true);
+  });
+
+  it("filters by KST date range (from/to inclusive)", async () => {
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      from: "2031-08-01",
+      to: "2031-08-01",
+    });
+    expect(rows.length).toBe(2);
+  });
+
+  it("blocked bookings have null guest", async () => {
+    const rows = await fetchBookingRows(db, { branchId, status: "blocked" });
+    expect(rows.length).toBe(1);
+    expect(rows[0].guestName).toBeNull();
+  });
+});

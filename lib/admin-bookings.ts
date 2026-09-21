@@ -1,0 +1,186 @@
+import { and, desc, eq, gte, lt, type SQL } from "drizzle-orm";
+import { schema, type Db } from "@/db";
+import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
+
+/** Row shape shared by the admin table and the CSV export. */
+export interface BookingRow {
+  id: string;
+  roomName: string;
+  branchName: string;
+  startAt: Date;
+  endAt: Date;
+  guestName: string | null;
+  status: BookingStatus;
+  totalPrice: number;
+}
+
+export interface BookingFilters {
+  branchId?: string;
+  status?: BookingStatus;
+  /** inclusive KST dates, YYYY-MM-DD */
+  from?: string;
+  to?: string;
+}
+
+export const BOOKINGS_LIMIT = 500;
+
+const KST = 9 * 3600_000;
+const DAY = 24 * 3600_000;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** UTC ms of KST midnight for a YYYY-MM-DD string (validated input). */
+export function kstDayStartMs(ymd: string): number {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) - KST;
+}
+
+function isValidYmd(ymd: string): boolean {
+  const m = DATE_RE.exec(ymd);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === mo - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Normalizes raw search params into filters. Unknown status / non-uuid
+ * branch / invalid dates are dropped; an inverted from>to range is swapped
+ * so a hand-edited URL still yields a sane list.
+ */
+export function parseBookingFilters(
+  sp: Record<string, string | string[] | undefined>,
+): BookingFilters {
+  const first = (v: string | string[] | undefined) =>
+    typeof v === "string" ? v : undefined;
+
+  const status = first(sp.status);
+  const branch = first(sp.branch);
+  let from = first(sp.from);
+  let to = first(sp.to);
+
+  if (from && !isValidYmd(from)) from = undefined;
+  if (to && !isValidYmd(to)) to = undefined;
+  if (from && to && from > to) [from, to] = [to, from];
+
+  return {
+    branchId: branch && UUID_RE.test(branch) ? branch : undefined,
+    status: (BOOKING_STATUSES as readonly string[]).includes(status ?? "")
+      ? (status as BookingStatus)
+      : undefined,
+    from,
+    to,
+  };
+}
+
+/** Joined booking list for the admin table — newest start first. */
+export async function fetchBookingRows(
+  db: Db,
+  filters: BookingFilters,
+  limit = BOOKINGS_LIMIT,
+): Promise<BookingRow[]> {
+  const where: SQL[] = [];
+  if (filters.branchId) {
+    where.push(eq(schema.slotBookings.branchId, filters.branchId));
+  }
+  if (filters.status) {
+    where.push(eq(schema.slotBookings.status, filters.status));
+  }
+  if (filters.from) {
+    where.push(
+      gte(schema.slotBookings.startAt, new Date(kstDayStartMs(filters.from))),
+    );
+  }
+  if (filters.to) {
+    // inclusive: strictly before the next KST midnight
+    where.push(
+      lt(
+        schema.slotBookings.startAt,
+        new Date(kstDayStartMs(filters.to) + DAY),
+      ),
+    );
+  }
+
+  const rows = await db
+    .select({
+      id: schema.slotBookings.id,
+      roomName: schema.rooms.name,
+      branchName: schema.branches.name,
+      startAt: schema.slotBookings.startAt,
+      endAt: schema.slotBookings.endAt,
+      guestName: schema.customers.name,
+      status: schema.slotBookings.status,
+      totalPrice: schema.slotBookings.totalPrice,
+    })
+    .from(schema.slotBookings)
+    .innerJoin(
+      schema.rooms,
+      eq(schema.slotBookings.roomId, schema.rooms.id),
+    )
+    .innerJoin(
+      schema.branches,
+      eq(schema.slotBookings.branchId, schema.branches.id),
+    )
+    .leftJoin(
+      schema.customers,
+      eq(schema.slotBookings.customerId, schema.customers.id),
+    )
+    .where(where.length ? and(...where) : undefined)
+    .orderBy(desc(schema.slotBookings.startAt))
+    .limit(limit);
+
+  return rows.map((r) => ({ ...r, status: r.status as BookingStatus }));
+}
+
+/** `YYYY-MM-DD HH:mm` in Asia/Seoul — matches what the table displays. */
+export function formatKst(d: Date): string {
+  const k = new Date(d.getTime() + KST);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${k.getUTCFullYear()}-${p(k.getUTCMonth() + 1)}-${p(k.getUTCDate())}` +
+    ` ${p(k.getUTCHours())}:${p(k.getUTCMinutes())}`
+  );
+}
+
+/**
+ * RFC 4180 escaping plus a spreadsheet formula-injection guard:
+ * a leading = + - @ gets a ' prefix so opened files can't run formulas.
+ */
+export function csvCell(v: string | number | null): string {
+  if (v === null) return "";
+  let s = String(v);
+  if (/^[=+\-@]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export const CSV_HEADER = "id,room,start,end,guest,status,amount";
+
+/** CSV of the same rows the table shows — columns per issue spec. */
+export function bookingsToCsv(rows: BookingRow[]): string {
+  const lines = rows.map((r) =>
+    [
+      r.id,
+      r.roomName,
+      formatKst(r.startAt),
+      formatKst(r.endAt),
+      r.guestName,
+      r.status,
+      r.totalPrice,
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [CSV_HEADER, ...lines].join("\r\n") + "\r\n";
+}
+
+export function csvFilename(now = new Date()): string {
+  const k = new Date(now.getTime() + KST);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${k.getUTCFullYear()}${p(k.getUTCMonth() + 1)}${p(k.getUTCDate())}`;
+  return `spacebook-bookings-${stamp}.csv`;
+}
