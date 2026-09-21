@@ -86,6 +86,48 @@ export interface UploadResult {
   url: string;
 }
 
+/**
+ * Grants anonymous read on the given prefixes (e.g. ["rooms/*"]) so
+ * returned object URLs are actually fetchable by browsers. Merges into
+ * any existing bucket policy instead of replacing it — import files
+ * under `imports/` stay private.
+ */
+export async function ensurePublicRead(
+  client: MinioClient,
+  bucket: string,
+  prefixes: string[],
+): Promise<void> {
+  let policy: { Version?: string; Statement?: unknown[] };
+  try {
+    const raw = await client.getBucketPolicy(bucket);
+    policy = raw ? JSON.parse(raw) : {};
+  } catch {
+    policy = {}; // no policy yet
+  }
+  const statements = Array.isArray(policy.Statement) ? policy.Statement : [];
+  const covered = new Set(
+    statements.flatMap((s) => {
+      const r = (s as { Resource?: string | string[] }).Resource;
+      return Array.isArray(r) ? r : r ? [r] : [];
+    }),
+  );
+  const missing = prefixes
+    .map((p) => `arn:aws:s3:::${bucket}/${p}`)
+    .filter((r) => !covered.has(r));
+  if (missing.length === 0) return;
+  statements.push({
+    Sid: "PublicReadUploads",
+    Effect: "Allow",
+    Principal: { AWS: ["*"] },
+    Action: ["s3:GetObject"],
+    Resource: missing,
+  });
+  await client.setBucketPolicy(
+    bucket,
+    JSON.stringify({ Version: "2012-10-17", ...policy, Statement: statements }),
+  );
+}
+
 export async function uploadObject(
   client: MinioClient,
   config: StorageConfig,

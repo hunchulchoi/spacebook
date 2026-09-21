@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Client as MinioClient } from "minio";
-import { uploadObject, type StorageConfig } from "@/lib/storage";
+import {
+  ensurePublicRead,
+  uploadObject,
+  type StorageConfig,
+} from "@/lib/storage";
 
 /**
  * Upload policy — all binaries go to MinIO, never Postgres/local disk.
@@ -167,6 +171,11 @@ export async function handleUpload(
   if (sniffErr) return { status: 400, body: { error: sniffErr } };
 
   const key = buildObjectKey(kind as UploadKind, file.name);
+  // Room images are rendered in <img> tags — their prefix must be
+  // publicly readable or the returned URL is a dead link.
+  if (kind === "room-image") {
+    await ensurePublicRead(deps.client, deps.config.bucket, ["rooms/*"]);
+  }
   const res = await uploadObject(
     deps.client,
     deps.config,

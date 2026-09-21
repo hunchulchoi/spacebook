@@ -11,6 +11,7 @@ import {
 import {
   createStorageClient,
   deleteObject,
+  ensurePublicRead,
   storageConfigFromEnv,
   type StorageConfig,
 } from "@/lib/storage";
@@ -29,7 +30,7 @@ const cfg: StorageConfig = {
   publicUrl: "http://cdn.local",
 };
 
-function fakeClient() {
+function fakeClient(policyJson = "") {
   const calls: { method: string; args: unknown[] }[] = [];
   return {
     calls,
@@ -40,6 +41,13 @@ function fakeClient() {
     },
     removeObject: async (...args: unknown[]) => {
       calls.push({ method: "removeObject", args });
+    },
+    getBucketPolicy: async () => {
+      if (!policyJson) throw new Error("NoSuchBucketPolicy");
+      return policyJson;
+    },
+    setBucketPolicy: async (...args: unknown[]) => {
+      calls.push({ method: "setBucketPolicy", args });
     },
   };
 }
@@ -215,7 +223,9 @@ describe("handleUpload", () => {
     expect(res.status).toBe(200);
     expect(res.body.url).toMatch(/^http:\/\/cdn\.local\/spacebook\/rooms\//);
     expect(res.body.key).toMatch(/^rooms\//);
-    expect(client.calls[0].method).toBe("putObject");
+    expect(client.calls.map((c) => c.method)).toContain("putObject");
+    // room images need the public-read policy before the object is served
+    expect(client.calls.map((c) => c.method)).toContain("setBucketPolicy");
   });
 
   it("rejects when file or kind is missing", async () => {
@@ -244,6 +254,37 @@ describe("handleUpload", () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/not a valid/i);
     expect(client.calls.length).toBe(0);
+  });
+});
+
+describe("ensurePublicRead", () => {
+  it("adds a public-read statement for missing prefixes", async () => {
+    const client = fakeClient();
+    await ensurePublicRead(client as never, "spacebook", ["rooms/*"]);
+    const call = client.calls.find((c) => c.method === "setBucketPolicy")!;
+    const policy = JSON.parse(call.args[1] as string);
+    const stmt = policy.Statement.find(
+      (s: { Sid?: string }) => s.Sid === "PublicReadUploads",
+    );
+    expect(stmt.Resource).toContain("arn:aws:s3:::spacebook/rooms/*");
+  });
+
+  it("is a no-op when the prefix is already covered", async () => {
+    const existing = JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Sid: "PublicReadUploads",
+          Effect: "Allow",
+          Principal: { AWS: ["*"] },
+          Action: ["s3:GetObject"],
+          Resource: ["arn:aws:s3:::spacebook/rooms/*"],
+        },
+      ],
+    });
+    const client = fakeClient(existing);
+    await ensurePublicRead(client as never, "spacebook", ["rooms/*"]);
+    expect(client.calls.find((c) => c.method === "setBucketPolicy")).toBeUndefined();
   });
 });
 
@@ -328,5 +369,27 @@ runMinio("uploads against real MinIO", () => {
       await deleteObject(client, config, key);
     }
     await expect(client.statObject(config.bucket, key)).rejects.toThrow();
+  });
+
+  it("room images get a publicly fetchable URL", async () => {
+    const config = storageConfigFromEnv();
+    const client = createStorageClient(config);
+    const fd = new FormData();
+    fd.set("kind", "room-image");
+    fd.set(
+      "file",
+      new File([PNG], "room.png", { type: "image/png" }),
+    );
+    const res = await handleUpload(fd, { client, config });
+    expect(res.status).toBe(200);
+    const key = res.body.key as string;
+    try {
+      // The returned object URL serves the file anonymously.
+      const got = await fetch(res.body.url as string);
+      expect(got.status).toBe(200);
+      expect(new Uint8Array(await got.arrayBuffer())).toEqual(PNG);
+    } finally {
+      await deleteObject(client, config, key);
+    }
   });
 });
