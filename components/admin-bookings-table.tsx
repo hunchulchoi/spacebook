@@ -1,4 +1,5 @@
 import type { BookingStatus } from "@/db/schema";
+import { BOOKING_STATUS_LABEL } from "@/lib/admin-bookings";
 
 export interface AdminBookingRow {
   id: string;
@@ -12,23 +13,11 @@ export interface AdminBookingRow {
   amount: number;
 }
 
-const STATUS_BADGE: Record<BookingStatus, { label: string; cls: string }> = {
-  confirmed: {
-    label: "예약 확정",
-    cls: "border-slot-booked-border bg-slot-booked-bg text-slot-booked-ink",
-  },
-  in_use: {
-    label: "이용 중",
-    cls: "border-slot-inuse-border bg-slot-inuse-bg text-slot-inuse-ink",
-  },
-  cancelled: {
-    label: "취소됨",
-    cls: "border-border bg-canvas text-muted",
-  },
-  blocked: {
-    label: "차단됨",
-    cls: "border-slot-blocked-bg bg-slot-blocked-bg text-slot-blocked-ink",
-  },
+const STATUS_BADGE_CLS: Record<BookingStatus, string> = {
+  confirmed: "border-slot-booked-border bg-slot-booked-bg text-slot-booked-ink",
+  in_use: "border-slot-inuse-border bg-slot-inuse-bg text-slot-inuse-ink",
+  cancelled: "border-border bg-canvas text-muted",
+  blocked: "border-slot-blocked-bg bg-slot-blocked-bg text-slot-blocked-ink",
 };
 
 const TH =
@@ -39,6 +28,7 @@ export function AdminBookingsTable({ rows }: { rows: AdminBookingRow[] }) {
   return (
     <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
       <table className="w-full border-collapse">
+        <caption className="sr-only">예약 목록 테이블</caption>
         <thead>
           <tr className="border-b border-border">
             <th className={TH} scope="col">
@@ -96,9 +86,9 @@ export function AdminBookingsTable({ rows }: { rows: AdminBookingRow[] }) {
               <td className={TD}>{r.guest ?? "—"}</td>
               <td className={TD}>
                 <span
-                  className={`inline-block rounded-chip border px-2 py-0.5 text-[12px] font-medium ${STATUS_BADGE[r.status].cls}`}
+                  className={`inline-block rounded-chip border px-2 py-0.5 text-[12px] font-medium ${STATUS_BADGE_CLS[r.status]}`}
                 >
-                  {STATUS_BADGE[r.status].label}
+                  {BOOKING_STATUS_LABEL[r.status]}
                 </span>
               </td>
               <td className={`${TD} text-right tabular-nums`}>

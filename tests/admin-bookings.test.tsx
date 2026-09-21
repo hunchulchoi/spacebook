@@ -92,6 +92,17 @@ describe("csvCell", () => {
     expect(csvCell("@x")).toBe("'@x");
     expect(csvCell("-9")).toBe("'-9");
   });
+
+  it("guards injection hidden behind leading whitespace/control chars", () => {
+    expect(csvCell("\t=1+1")).toBe("'\t=1+1");
+    expect(csvCell("  =SUM(A1)")).toBe("'  =SUM(A1)");
+    expect(csvCell("\r@x")).toBe('"\'\r@x"');
+  });
+
+  it("null and undefined both serialize to empty", () => {
+    expect(csvCell(null)).toBe("");
+    expect(csvCell(undefined)).toBe("");
+  });
 });
 
 describe("bookingsToCsv", () => {
@@ -123,8 +134,9 @@ describe("bookingsToCsv", () => {
     const lines = csv.trimEnd().split(/\r\n/);
     expect(lines[0]).toBe("id,room,start,end,guest,status,amount");
     expect(lines).toHaveLength(3);
+    // room carries [branch] prefix; status uses the UI label
     expect(lines[1]).toBe(
-      "bk-1,A룸,2030-06-01 00:00,2030-06-01 02:00,홍길동,confirmed,40000",
+      "bk-1,[강남점] A룸,2030-06-01 00:00,2030-06-01 02:00,홍길동,예약 확정,40000",
     );
   });
 
@@ -132,7 +144,7 @@ describe("bookingsToCsv", () => {
     const csv = bookingsToCsv(rows);
     const lines = csv.trimEnd().split(/\r\n/);
     expect(lines[2]).toBe(
-      'bk-2,"B룸, 큰방",2030-06-01 10:00,2030-06-01 12:00,,blocked,0',
+      'bk-2,"[강남점] B룸, 큰방",2030-06-01 10:00,2030-06-01 12:00,,차단됨,0',
     );
   });
 
@@ -172,6 +184,26 @@ describe("AdminBookingsTable", () => {
           status: "cancelled",
           amount: 20000,
         },
+        {
+          id: "bk-3",
+          roomName: "C룸",
+          branchName: "홍대점",
+          start: "2030-06-03 20:00",
+          end: "2030-06-03 21:00",
+          guest: "이용객",
+          status: "in_use",
+          amount: 15000,
+        },
+        {
+          id: "bk-4",
+          roomName: "D룸",
+          branchName: "홍대점",
+          start: "2030-06-04 09:00",
+          end: "2030-06-04 10:00",
+          guest: null,
+          status: "blocked",
+          amount: 0,
+        },
       ],
     }),
   );
@@ -185,6 +217,8 @@ describe("AdminBookingsTable", () => {
     expect(html).toContain("40,000");
     expect(html).toContain("예약 확정");
     expect(html).toContain("취소됨");
+    expect(html).toContain("이용 중");
+    expect(html).toContain("차단됨");
   });
 
   it("null guest renders a dash", () => {
@@ -248,6 +282,7 @@ run("fetchBookingRows (DB)", () => {
         totalPrice: 20000,
       });
 
+    await seed("2031-07-31T23:00:00+09:00", "2031-08-01T01:00:00+09:00", "confirmed", customerId); // overnight
     await seed("2031-08-01T10:00:00+09:00", "2031-08-01T12:00:00+09:00", "confirmed", customerId);
     await seed("2031-08-01T13:00:00+09:00", "2031-08-01T14:00:00+09:00", "cancelled", customerId);
     await seed("2031-08-02T10:00:00+09:00", "2031-08-02T11:00:00+09:00", "blocked");
@@ -262,7 +297,7 @@ run("fetchBookingRows (DB)", () => {
 
   it("returns rows with room/guest joined, newest first", async () => {
     const rows = await fetchBookingRows(db, { branchId });
-    expect(rows.length).toBe(4);
+    expect(rows.length).toBe(5);
     expect(rows[0].startAt.getTime()).toBeGreaterThan(
       rows[1].startAt.getTime(),
     );
@@ -273,22 +308,81 @@ run("fetchBookingRows (DB)", () => {
 
   it("filters by status", async () => {
     const rows = await fetchBookingRows(db, { branchId, status: "confirmed" });
-    expect(rows.length).toBe(2);
+    expect(rows.length).toBe(3);
     expect(rows.every((r) => r.status === "confirmed")).toBe(true);
   });
 
-  it("filters by KST date range (from/to inclusive)", async () => {
+  it("filters by KST date range incl. overnight overlap", async () => {
     const rows = await fetchBookingRows(db, {
       branchId,
       from: "2031-08-01",
       to: "2031-08-01",
     });
-    expect(rows.length).toBe(2);
+    // overnight (23:00→01:00) + 10:00 confirmed + 13:00 cancelled
+    expect(rows.length).toBe(3);
+  });
+
+  it("single-sided filters: from-only open-ended, to-only catches the overnight tail", async () => {
+    const fromOnly = await fetchBookingRows(db, {
+      branchId,
+      from: "2031-08-02",
+    });
+    expect(fromOnly.length).toBe(2); // blocked 8-02 + confirmed 8-05
+    const toOnly = await fetchBookingRows(db, { branchId, to: "2031-07-31" });
+    expect(toOnly.length).toBe(1); // only the overnight booking
+    expect(toOnly[0].status).toBe("confirmed");
   });
 
   it("blocked bookings have null guest", async () => {
     const rows = await fetchBookingRows(db, { branchId, status: "blocked" });
     expect(rows.length).toBe(1);
     expect(rows[0].guestName).toBeNull();
+  });
+
+  it("paginates deterministically — no overlap, no drops", async () => {
+    const p1 = await fetchBookingRows(
+      db,
+      { branchId },
+      { limit: 2, offset: 0 },
+    );
+    const p2 = await fetchBookingRows(
+      db,
+      { branchId },
+      { limit: 2, offset: 2 },
+    );
+    const p3 = await fetchBookingRows(
+      db,
+      { branchId },
+      { limit: 2, offset: 4 },
+    );
+    expect(p1.length).toBe(2);
+    expect(p2.length).toBe(2);
+    expect(p3.length).toBe(1);
+    const ids = new Set([...p1, ...p2, ...p3].map((r) => r.id));
+    expect(ids.size).toBe(5);
+  });
+
+  it("AC: export route CSV is identical to the filtered list query", async () => {
+    const { GET } = await import(
+      "@/app/(admin)/admin/bookings/export/route"
+    );
+    const res = await GET(
+      new Request(
+        `http://t/admin/bookings/export?branch=${branchId}&status=confirmed&from=2031-08-01&to=2031-08-02`,
+      ),
+    );
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(res.headers.get("content-disposition")).toContain("attachment");
+    const buf = new Uint8Array(await res.arrayBuffer());
+    // UTF-8 BOM for Excel
+    expect([...buf.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const body = new TextDecoder().decode(buf.subarray(3));
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      status: "confirmed",
+      from: "2031-08-01",
+      to: "2031-08-02",
+    });
+    expect(body).toBe(bookingsToCsv(rows));
   });
 });

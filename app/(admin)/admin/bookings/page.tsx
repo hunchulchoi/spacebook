@@ -3,19 +3,13 @@ import {
   parseBookingFilters,
   fetchBookingRows,
   formatKst,
-  BOOKINGS_LIMIT,
+  BOOKINGS_PAGE_SIZE,
+  BOOKING_STATUS_LABEL,
 } from "@/lib/admin-bookings";
 import { AdminBookingsTable } from "@/components/admin-bookings-table";
-import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
+import { BOOKING_STATUSES } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
-
-const STATUS_LABEL: Record<BookingStatus, string> = {
-  confirmed: "예약 확정",
-  in_use: "이용 중",
-  cancelled: "취소됨",
-  blocked: "차단됨",
-};
 
 export default async function AdminBookingsPage({
   searchParams,
@@ -26,7 +20,14 @@ export default async function AdminBookingsPage({
   const db = createDb();
   const branches = await db.select().from(schema.branches);
   const filters = parseBookingFilters(sp);
-  const rows = await fetchBookingRows(db, filters);
+  const page = Math.max(1, Number.parseInt(String(sp.page ?? ""), 10) || 1);
+  // +1 row probes whether a next page exists without a count query
+  const fetched = await fetchBookingRows(db, filters, {
+    limit: BOOKINGS_PAGE_SIZE + 1,
+    offset: (page - 1) * BOOKINGS_PAGE_SIZE,
+  });
+  const hasNext = fetched.length > BOOKINGS_PAGE_SIZE;
+  const rows = fetched.slice(0, BOOKINGS_PAGE_SIZE);
 
   const qs = (over: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -35,6 +36,7 @@ export default async function AdminBookingsPage({
       status: filters.status,
       from: filters.from,
       to: filters.to,
+      page: page > 1 ? String(page) : undefined,
       ...over,
     };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
@@ -54,7 +56,7 @@ export default async function AdminBookingsPage({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold text-ink">예약 목록</h1>
         <a
-          href={`/admin/bookings/export${qs({})}`}
+          href={`/admin/bookings/export${qs({ page: undefined })}`}
           className="rounded-control bg-accent px-4 py-2 text-[13px] font-medium text-surface hover:bg-accent-hover"
         >
           CSV 다운로드
@@ -62,9 +64,13 @@ export default async function AdminBookingsPage({
       </div>
 
       {branches.length > 1 && (
-        <div className="mb-3 flex gap-2 overflow-x-auto" aria-label="지점 필터">
+        <div
+          className="mb-3 flex gap-2 overflow-x-auto"
+          role="group"
+          aria-label="지점 필터"
+        >
           <a
-            href={`/admin/bookings${qs({ branch: undefined })}`}
+            href={`/admin/bookings${qs({ branch: undefined, page: undefined })}`}
             aria-current={!filters.branchId ? "true" : undefined}
             className={chip(!filters.branchId)}
           >
@@ -73,7 +79,7 @@ export default async function AdminBookingsPage({
           {branches.map((b) => (
             <a
               key={b.id}
-              href={`/admin/bookings${qs({ branch: b.id })}`}
+              href={`/admin/bookings${qs({ branch: b.id, page: undefined })}`}
               aria-current={b.id === filters.branchId ? "true" : undefined}
               className={chip(b.id === filters.branchId)}
             >
@@ -83,9 +89,13 @@ export default async function AdminBookingsPage({
         </div>
       )}
 
-      <div className="mb-3 flex gap-2 overflow-x-auto" aria-label="상태 필터">
+      <div
+        className="mb-3 flex gap-2 overflow-x-auto"
+        role="group"
+        aria-label="상태 필터"
+      >
         <a
-          href={`/admin/bookings${qs({ status: undefined })}`}
+          href={`/admin/bookings${qs({ status: undefined, page: undefined })}`}
           aria-current={!filters.status ? "true" : undefined}
           className={chip(!filters.status)}
         >
@@ -94,11 +104,11 @@ export default async function AdminBookingsPage({
         {BOOKING_STATUSES.map((s) => (
           <a
             key={s}
-            href={`/admin/bookings${qs({ status: s })}`}
+            href={`/admin/bookings${qs({ status: s, page: undefined })}`}
             aria-current={s === filters.status ? "true" : undefined}
             className={chip(s === filters.status)}
           >
-            {STATUS_LABEL[s]}
+            {BOOKING_STATUS_LABEL[s]}
           </a>
         ))}
       </div>
@@ -140,7 +150,7 @@ export default async function AdminBookingsPage({
         </button>
         {(filters.from || filters.to) && (
           <a
-            href={`/admin/bookings${qs({ from: undefined, to: undefined })}`}
+            href={`/admin/bookings${qs({ from: undefined, to: undefined, page: undefined })}`}
             className="rounded-control px-3 py-2 text-[13px] text-muted hover:text-ink"
           >
             날짜 초기화
@@ -160,10 +170,30 @@ export default async function AdminBookingsPage({
           amount: r.totalPrice,
         }))}
       />
-      <p className="mt-2 text-[12px] text-muted">
-        {rows.length}건{rows.length >= BOOKINGS_LIMIT ? ` (최대 ${BOOKINGS_LIMIT}건)` : ""}
-        {" · CSV는 현재 필터와 동일한 목록을 내려받습니다"}
-      </p>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <p className="text-[12px] text-muted">
+          {rows.length}건 표시{page > 1 ? ` · ${page}페이지` : ""}
+          {" · CSV는 현재 필터의 전체 목록을 내려받습니다"}
+        </p>
+        <div className="flex gap-2">
+          {page > 1 && (
+            <a
+              href={`/admin/bookings${qs({ page: String(page - 1) })}`}
+              className="rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-canvas"
+            >
+              이전
+            </a>
+          )}
+          {hasNext && (
+            <a
+              href={`/admin/bookings${qs({ page: String(page + 1) })}`}
+              className="rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-canvas"
+            >
+              다음
+            </a>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

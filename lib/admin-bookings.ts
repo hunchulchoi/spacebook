@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, lt, type SQL } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
 
@@ -22,7 +22,17 @@ export interface BookingFilters {
   to?: string;
 }
 
-export const BOOKINGS_LIMIT = 500;
+/** Table page size; export streams the full filtered set instead. */
+export const BOOKINGS_PAGE_SIZE = 100;
+export const BOOKINGS_EXPORT_LIMIT = 50_000;
+
+/** Korean labels shared by the table badge, filter chips, and CSV. */
+export const BOOKING_STATUS_LABEL: Record<BookingStatus, string> = {
+  confirmed: "예약 확정",
+  in_use: "이용 중",
+  cancelled: "취소됨",
+  blocked: "차단됨",
+};
 
 const KST = 9 * 3600_000;
 const DAY = 24 * 3600_000;
@@ -78,11 +88,14 @@ export function parseBookingFilters(
   };
 }
 
-/** Joined booking list for the admin table — newest start first. */
+/**
+ * Joined booking list — newest start first, `id` tiebreak so the
+ * table and a separate CSV export query return identical ordering.
+ */
 export async function fetchBookingRows(
   db: Db,
   filters: BookingFilters,
-  limit = BOOKINGS_LIMIT,
+  opts: { limit?: number; offset?: number } = {},
 ): Promise<BookingRow[]> {
   const where: SQL[] = [];
   if (filters.branchId) {
@@ -91,13 +104,15 @@ export async function fetchBookingRows(
   if (filters.status) {
     where.push(eq(schema.slotBookings.status, filters.status));
   }
+  // Overlap semantics: a booking that crosses KST midnight still belongs
+  // to the filtered day it occupies (e.g. 23:00→02:00 shows on both days).
   if (filters.from) {
     where.push(
-      gte(schema.slotBookings.startAt, new Date(kstDayStartMs(filters.from))),
+      gt(schema.slotBookings.endAt, new Date(kstDayStartMs(filters.from))),
     );
   }
   if (filters.to) {
-    // inclusive: strictly before the next KST midnight
+    // inclusive: starts strictly before the next KST midnight
     where.push(
       lt(
         schema.slotBookings.startAt,
@@ -131,8 +146,9 @@ export async function fetchBookingRows(
       eq(schema.slotBookings.customerId, schema.customers.id),
     )
     .where(where.length ? and(...where) : undefined)
-    .orderBy(desc(schema.slotBookings.startAt))
-    .limit(limit);
+    .orderBy(desc(schema.slotBookings.startAt), desc(schema.slotBookings.id))
+    .limit(opts.limit ?? BOOKINGS_EXPORT_LIMIT)
+    .offset(opts.offset ?? 0);
 
   return rows.map((r) => ({ ...r, status: r.status as BookingStatus }));
 }
@@ -149,27 +165,32 @@ export function formatKst(d: Date): string {
 
 /**
  * RFC 4180 escaping plus a spreadsheet formula-injection guard:
- * a leading = + - @ gets a ' prefix so opened files can't run formulas.
+ * = + - @ as the first non-blank character gets a ' prefix so
+ * opened files can't run formulas (\t/space/CR prefixes included).
  */
-export function csvCell(v: string | number | null): string {
-  if (v === null) return "";
+export function csvCell(v: string | number | null | undefined): string {
+  if (v == null) return "";
   let s = String(v);
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
+  if (/^[\s\x00-\x1f]*[=+\-@]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export const CSV_HEADER = "id,room,start,end,guest,status,amount";
 
-/** CSV of the same rows the table shows — columns per issue spec. */
+/**
+ * CSV of the same rows the table shows — columns per issue spec.
+ * `room` carries "[branch] room" so same-named rooms across branches
+ * stay distinguishable; `status` uses the same Korean label the UI shows.
+ */
 export function bookingsToCsv(rows: BookingRow[]): string {
   const lines = rows.map((r) =>
     [
       r.id,
-      r.roomName,
+      `[${r.branchName}] ${r.roomName}`,
       formatKst(r.startAt),
       formatKst(r.endAt),
       r.guestName,
-      r.status,
+      BOOKING_STATUS_LABEL[r.status],
       r.totalPrice,
     ]
       .map(csvCell)
