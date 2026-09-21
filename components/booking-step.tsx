@@ -7,11 +7,11 @@ import {
   selectionFromChips,
   packageInterval,
   isAvailable,
-  priceForSelection,
   PACKAGES,
   type Interval,
   type PackageKey,
 } from "@/lib/slots";
+import { feeBreakdown } from "@/lib/pricing";
 
 type Mode = "hourly" | PackageKey;
 
@@ -134,7 +134,10 @@ export function BookingStep({
     return packageInterval(mode, dayStart);
   }, [mode, picked, slots, packageBlocked, dayStart]);
 
-  const price = selection ? priceForSelection(selection, hourlyPrice) : 0;
+  const hours = selection
+    ? (selection.end.getTime() - selection.start.getTime()) / 3600_000
+    : 0;
+  const fees = feeBreakdown({ hours, hourlyPrice, partySize: party });
 
   const selStartIso = selection?.start.toISOString() ?? "";
   const selEndIso = selection?.end.toISOString() ?? "";
@@ -165,17 +168,19 @@ export function BookingStep({
       if (prev.length === 0) return [i];
       const min = Math.min(...prev);
       const max = Math.max(...prev);
-      // extend only if the whole spanned range is selectable
+      // extend only if the whole spanned range is selectable —
+      // the range already covers prev, so return it (concat would
+      // duplicate indices and break selectionFromChips' contiguity check)
       if (i < min) {
         const range = slots.slice(i, max + 1);
         return range.every((s) => !s.taken)
-          ? [...prev, ...range.map((_, k) => i + k)]
+          ? range.map((_, k) => i + k)
           : [i];
       }
       if (i > max) {
         const range = slots.slice(min, i + 1);
         return range.every((s) => !s.taken)
-          ? [...prev, ...range.map((_, k) => min + k)]
+          ? range.map((_, k) => min + k)
           : [i];
       }
       return [i];
@@ -299,35 +304,42 @@ export function BookingStep({
       {/* party size stepper */}
       <section
         aria-label="인원 선택"
-        className="flex items-center justify-between rounded-card border border-border bg-surface p-4"
+        className="rounded-card border border-border bg-surface p-4"
       >
-        <span className="text-[14px] font-medium text-ink">인원</span>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            aria-label="인원 감소"
-            disabled={party <= 1}
-            onClick={() => setParty((p) => Math.max(1, p - 1))}
-            className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
-          >
-            −
-          </button>
-          <span
-            aria-live="polite"
-            className="w-12 text-center text-[16px] font-semibold text-ink"
-          >
-            {party}명
-          </span>
-          <button
-            type="button"
-            aria-label="인원 증가"
-            disabled={party >= capacity}
-            onClick={() => setParty((p) => Math.min(capacity, p + 1))}
-            className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
-          >
-            +
-          </button>
+        <div className="flex items-center justify-between">
+          <span className="text-[14px] font-medium text-ink">인원</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label="인원 감소"
+              disabled={party <= 1}
+              onClick={() => setParty((p) => Math.max(1, p - 1))}
+              className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
+            >
+              −
+            </button>
+            <span
+              aria-live="polite"
+              className="w-12 text-center text-[16px] font-semibold text-ink"
+            >
+              {party}명
+            </span>
+            <button
+              type="button"
+              aria-label="인원 증가"
+              disabled={party >= capacity}
+              onClick={() => setParty((p) => Math.min(capacity, p + 1))}
+              className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
         </div>
+        <p className="mt-2 text-[12px] text-muted" aria-live="polite">
+          {party >= capacity
+            ? `최대 수용 인원입니다 (${capacity}명)`
+            : `1~${capacity}명 · 인당 요금은 아래 요약에서 확인`}
+        </p>
       </section>
 
       {/* sticky summary bar — above mobile tab bar */}
@@ -342,9 +354,23 @@ export function BookingStep({
                 ? `${fmtHM(selection.start)}–${fmtHM(selection.end)} · ${party}명`
                 : "시간을 선택하세요"}
             </p>
-            <p className="text-[15px] font-semibold text-accent">
-              {price.toLocaleString("ko-KR")}원
-            </p>
+            {selection && (
+              <>
+                <p className="text-[15px] font-semibold text-accent">
+                  {fees.total.toLocaleString("ko-KR")}원
+                  <span className="ml-1.5 text-[12px] font-medium text-muted">
+                    1인 {fees.perPerson.toLocaleString("ko-KR")}원
+                  </span>
+                </p>
+                <p className="text-[11px] text-muted">
+                  이용료 {fees.subtotal.toLocaleString("ko-KR")} + 청소비{" "}
+                  {fees.cleaningFee.toLocaleString("ko-KR")} + 수수료{" "}
+                  {fees.serviceFee.toLocaleString("ko-KR")}
+                  {fees.discount > 0 &&
+                    ` − 장시간 할인 ${fees.discount.toLocaleString("ko-KR")}`}
+                </p>
+              </>
+            )}
           </div>
           <Link
             href={

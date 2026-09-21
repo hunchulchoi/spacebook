@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { CheckoutForm } from "@/components/checkout-form";
-import { priceForSelection } from "@/lib/slots";
+import { feeBreakdown } from "@/lib/pricing";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,10 +34,11 @@ export default async function CheckoutPage({
     .limit(1);
   if (!room || party > room.capacity) notFound();
 
-  const totalPrice = priceForSelection(
-    { start: new Date(s), end: new Date(e) },
-    room.hourlyPrice,
-  );
+  const fees = feeBreakdown({
+    hours: (e - s) / 3600_000,
+    hourlyPrice: room.hourlyPrice,
+    partySize: party,
+  });
 
   return (
     <CheckoutForm
@@ -46,7 +47,7 @@ export default async function CheckoutPage({
       startAt={new Date(s).toISOString()}
       endAt={new Date(e).toISOString()}
       partySize={party}
-      totalPrice={totalPrice}
+      fees={fees}
     />
   );
 }

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
+import { feeBreakdown } from "@/lib/pricing";
 import {
   validateCheckout,
   normalizePhone,
@@ -68,7 +69,13 @@ export async function createBooking(
   const start = new Date(input.startAt);
   const end = new Date(input.endAt);
   const hours = (end.getTime() - start.getTime()) / 3600_000;
-  const totalPrice = Math.round(hours * hourlyPrice);
+  // totalPrice = what the guest actually pays (subtotal + fees − discount),
+  // identical to the breakdown shown at checkout — see lib/pricing.ts.
+  const totalPrice = feeBreakdown({
+    hours,
+    hourlyPrice,
+    partySize: input.partySize,
+  }).total;
   const phone = normalizePhone(input.phone);
   const name = input.name.trim();
 

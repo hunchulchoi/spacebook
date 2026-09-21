@@ -1,5 +1,6 @@
 import { eq, ne, and, lt, gt } from "drizzle-orm";
 import { schema, type Db } from "@/db";
+import { feeBreakdown } from "@/lib/pricing";
 
 export type MoveResult =
   | { ok: true; bookingId: string; totalPrice: number }
@@ -94,10 +95,15 @@ export async function moveBooking(
         .limit(1);
       if (overlap.length > 0) return { ok: false, code: "conflict" };
 
+      // Same fee model as checkout — stored totalPrice is the paid total.
       const totalPrice =
         bk.status === "blocked"
           ? 0
-          : Math.round(((e - s) / 3600_000) * room.hourlyPrice);
+          : feeBreakdown({
+              hours: (e - s) / 3600_000,
+              hourlyPrice: room.hourlyPrice,
+              partySize: bk.partySize,
+            }).total;
 
       await tx
         .update(schema.slotBookings)

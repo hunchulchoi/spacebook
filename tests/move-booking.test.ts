@@ -63,7 +63,7 @@ run("moveBooking (DB)", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.bookingId).toBe(bk.id); // identity preserved
-      expect(res.totalPrice).toBe(30000); // 3h × 10000
+      expect(res.totalPrice).toBe(36500); // 30000 + 5000 + 1500 (fees)
       const [row] = await db
         .select()
         .from(schema.slotBookings)
@@ -87,7 +87,7 @@ run("moveBooking (DB)", () => {
       endAt: new Date("2031-07-02T12:30:00+09:00"),
     });
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.totalPrice).toBe(25000);
+    if (res.ok) expect(res.totalPrice).toBe(31250); // 25000 + 5000 + 1250
   });
 
   it("conflict: target range overlaps another booking", async () => {

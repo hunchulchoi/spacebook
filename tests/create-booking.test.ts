@@ -135,7 +135,7 @@ run("createBooking (DB)", () => {
     if (!res.ok && res.code === "invalid") expect(res.errors.time).toBeTruthy();
   });
 
-  it("stores total price = hours × hourlyPrice", async () => {
+  it("stores total price = subtotal + fees (lib/pricing model)", async () => {
     const res = await createBooking(
       db,
       input({
@@ -149,7 +149,8 @@ run("createBooking (DB)", () => {
         .select({ totalPrice: schema.slotBookings.totalPrice })
         .from(schema.slotBookings)
         .where(eq(schema.slotBookings.id, res.bookingId));
-      expect(row.totalPrice).toBe(15000);
+      // 1.5h × 10000 = 15000 + 청소비 5000 + 수수료 750 → 20750
+      expect(row.totalPrice).toBe(20750);
     }
   });
 });
