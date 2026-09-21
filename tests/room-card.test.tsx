@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RoomCard, type RoomCardData } from "@/components/room-card";
+import { availabilityOf } from "@/app/(customer)/book/page";
 
 const room: RoomCardData = {
   id: "r1",
@@ -17,41 +18,69 @@ const room: RoomCardData = {
 describe("RoomCard", () => {
   const html = renderToStaticMarkup(createElement(RoomCard, { room }));
 
-  it("shows photo, name, capacity, size, price", () => {
+  it("shows photo, name, capacity/size/price chips", () => {
     expect(html).toContain('src="http://s3.devfor.link/spacebook/rooms/a.jpg"');
     expect(html).toContain("A룸");
-    expect(html).toContain("6");
-    expect(html).toContain("22");
+    expect(html).toContain("최대 6명");
+    expect(html).toContain("22㎡");
     expect(html).toContain("15,000");
   });
 
-  it("renders amenity chips accessibly (list + labels)", () => {
+  it("renders spec + amenity chips accessibly (list + labels)", () => {
     expect(html).toContain("Wi-Fi");
     expect(html).toContain("프로젝터");
     expect(html).toContain("화이트보드");
     expect(html).toContain('role="list"');
-    expect(html).toContain('aria-label="편의 시설"');
+    expect(html).toContain('aria-label="룸 스펙"');
   });
 
   it("shows availability badge", () => {
     expect(html).toContain("예약 가능");
   });
 
-  it("shows booked state with booked tokens", () => {
-    const booked = renderToStaticMarkup(
-      createElement(RoomCard, {
-        room: { ...room, availability: "booked" },
-      }),
+  it("shows booked/in_use/blocked states with correct tokens", () => {
+    for (const [state, label, cls] of [
+      ["booked", "예약 완료", "slot-booked"],
+      ["in_use", "이용 중", "slot-inuse"],
+      ["blocked", "이용 불가", "slot-blocked"],
+    ] as const) {
+      const h = renderToStaticMarkup(
+        createElement(RoomCard, { room: { ...room, availability: state } }),
+      );
+      expect(h).toContain(label);
+      expect(h).toContain(cls);
+    }
+  });
+
+  it("renders fallback when no photo", () => {
+    const h = renderToStaticMarkup(
+      createElement(RoomCard, { room: { ...room, photoUrl: null } }),
     );
-    expect(booked).toContain("예약 완료");
-    expect(booked).toContain("slot-booked");
+    expect(h).toContain("사진 준비 중");
+    expect(h).toContain('role="img"');
+  });
+
+  it("renders unknown amenity as-is (fallback label)", () => {
+    const h = renderToStaticMarkup(
+      createElement(RoomCard, { room: { ...room, amenities: ["beam"] } }),
+    );
+    expect(h).toContain("beam");
   });
 
   it("whole card is a single link to room selection (≤2 taps)", () => {
     expect(html).toContain('href="/book/r1"');
   });
+});
 
-  it("has image alt text", () => {
-    expect(html).toMatch(/alt="[^"]*A룸[^"]*"/);
+describe("availabilityOf", () => {
+  it("priority: blocked > in_use > confirmed > available", () => {
+    expect(availabilityOf([])).toBe("available");
+    expect(availabilityOf([{ status: "confirmed" }])).toBe("booked");
+    expect(
+      availabilityOf([{ status: "confirmed" }, { status: "in_use" }]),
+    ).toBe("in_use");
+    expect(
+      availabilityOf([{ status: "in_use" }, { status: "blocked" }]),
+    ).toBe("blocked");
   });
 });

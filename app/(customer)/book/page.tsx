@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { asc, eq, and, lt, gt, ne, inArray } from "drizzle-orm";
+import { asc, eq, and, lte, gt, ne, inArray } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { RoomCard, type RoomAvailability } from "@/components/room-card";
 
 export const dynamic = "force-dynamic";
 
-function availabilityOf(
+export function availabilityOf(
   statuses: { status: string }[],
 ): RoomAvailability {
   if (statuses.some((b) => b.status === "blocked")) return "blocked";
@@ -51,7 +51,7 @@ export default async function BookPage({
         .where(
           and(
             inArray(schema.slotBookings.roomId, roomIds),
-            lt(schema.slotBookings.startAt, now),
+            lte(schema.slotBookings.startAt, now),
             gt(schema.slotBookings.endAt, now),
             ne(schema.slotBookings.status, "cancelled"),
           ),
@@ -79,8 +79,8 @@ export default async function BookPage({
               <Link
                 key={b.id}
                 href={`/book?branch=${b.id}`}
-                aria-pressed={on}
-                className={`shrink-0 rounded-chip border px-4 py-2 text-[13px] font-medium transition-colors ${
+                aria-current={on ? "true" : undefined}
+                className={`flex min-h-[44px] shrink-0 items-center rounded-chip border px-4 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
                   on
                     ? "border-accent bg-accent-soft text-accent"
                     : "border-border bg-surface text-muted hover:text-ink"
@@ -93,7 +93,15 @@ export default async function BookPage({
         </div>
       )}
 
-      <ul role="list" aria-label="예약 가능한 룸" className="space-y-4">
+      {rooms.length === 0 && (
+        <p className="rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
+          {branch
+            ? "이 지점에 등록된 룸이 없습니다."
+            : "등록된 지점이 없습니다."}
+        </p>
+      )}
+
+      <ul role="list" aria-label="룸 목록" className="space-y-4">
         {rooms.map((r) => (
           <li key={r.id}>
             <RoomCard

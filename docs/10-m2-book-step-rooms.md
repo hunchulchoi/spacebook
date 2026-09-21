@@ -20,6 +20,13 @@
 
 ## 검증
 
-- `npm test` → 30/30 (RoomCard 6개 신규: 사진/인원/㎡/가격/칩/뱃지/링크/alt)
+- `npm test` → 32/32 (RoomCard 8개 + availabilityOf 우선순위)
+
+## 3-에이전트 리뷰 반영
+
+- `aria-pressed`(Link에 비표준) → `aria-current`; 목록 라벨 "룸 목록"으로 정정
+- 인원/㎡도 스펙 칩으로 통합, 칩·뱃지 12px, 지점칩 44px + focus-visible
+- overlap `lte` 경계, 빈 지점/빈 룸 empty state, `/book/[roomId]` UUID 검증 → 404
+- seed: 기존 룸 스펙 항상 동기화, `MINIO_BUCKET` 폴백, 카드 img `alt=""`(중복 낭독 방지)
 - dev `/book` → A룸·B룸·가격·Wi-Fi·예약 가능 렌더 확인
 - `tsc --noEmit`, `eslint` → clean

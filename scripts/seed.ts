@@ -42,7 +42,7 @@ async function main() {
   const photoBase =
     (process.env.S3_PUBLIC_URL ?? "http://s3.devfor.link").replace(/\/+$/, "") +
     "/" +
-    (process.env.S3_BUCKET ?? "spacebook");
+    (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
   interface RoomSpec {
     capacity: number;
     sizeM2: number;
@@ -81,12 +81,12 @@ async function main() {
       if (name === "A룸") roomA = created;
       else roomB = created;
       console.log("room created:", created.id);
-    } else if (!found.photoUrl || found.amenities.length === 0) {
+    } else {
       await db
         .update(schema.rooms)
         .set(spec)
         .where(eq(schema.rooms.id, found.id));
-      console.log("room specs updated:", found.id);
+      console.log("room specs synced:", found.id);
     }
   }
   if (!roomA || !roomB) throw new Error("room seed failed");

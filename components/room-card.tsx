@@ -43,6 +43,11 @@ const AMENITY_LABEL: Record<string, string> = {
 
 export function RoomCard({ room }: { room: RoomCardData }) {
   const badge = BADGE[room.availability];
+  const specs = [
+    `최대 ${room.capacity}명`,
+    `${room.sizeM2}㎡`,
+    ...room.amenities.map((a) => AMENITY_LABEL[a] ?? a),
+  ];
   return (
     <Link
       href={`/book/${room.id}`}
@@ -53,7 +58,7 @@ export function RoomCard({ room }: { room: RoomCardData }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={room.photoUrl}
-            alt={`${room.name} 사진`}
+            alt=""
             className="aspect-[16/9] w-full rounded-t-card object-cover"
             loading="lazy"
           />
@@ -67,38 +72,33 @@ export function RoomCard({ room }: { room: RoomCardData }) {
           </div>
         )}
         <span
-          className={`absolute right-3 top-3 rounded-chip border px-2.5 py-1 text-[11px] font-medium ${badge.cls}`}
+          className={`absolute right-3 top-3 rounded-chip border px-2.5 py-1 text-[12px] font-medium ${badge.cls}`}
         >
           {badge.label}
         </span>
       </div>
       <div className="p-4">
-        <div className="flex items-baseline justify-between">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h3 className="text-[17px] font-semibold text-ink">{room.name}</h3>
           <p className="text-[15px] font-medium text-accent">
             {room.hourlyPrice.toLocaleString("ko-KR")}원
             <span className="text-[12px] font-normal text-muted"> /시간</span>
           </p>
         </div>
-        <p className="mt-1 text-[13px] text-muted">
-          최대 {room.capacity}명 · {room.sizeM2}㎡
-        </p>
-        {room.amenities.length > 0 && (
-          <ul
-            role="list"
-            aria-label="편의 시설"
-            className="mt-3 flex flex-wrap gap-1.5"
-          >
-            {room.amenities.map((a) => (
-              <li
-                key={a}
-                className="rounded-chip bg-canvas px-2 py-1 text-[11px] text-muted"
-              >
-                {AMENITY_LABEL[a] ?? a}
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul
+          role="list"
+          aria-label="룸 스펙"
+          className="mt-3 flex flex-wrap gap-1.5"
+        >
+          {specs.map((s) => (
+            <li
+              key={s}
+              className="rounded-chip bg-canvas px-2.5 py-1 text-[12px] text-muted"
+            >
+              {s}
+            </li>
+          ))}
+        </ul>
       </div>
     </Link>
   );
