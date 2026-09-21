@@ -1,10 +1,137 @@
-export default function AdminGridPage() {
+import { eq, and, lt, gt, ne } from "drizzle-orm";
+import { createDb, schema } from "@/db";
+import { AdminDayGrid } from "@/components/admin-day-grid";
+
+export const dynamic = "force-dynamic";
+
+const KST = 9 * 3600_000;
+const DAY = 24 * 3600_000;
+
+/** UTC ms of KST midnight for today + `offsetDays`. */
+function kstDayStart(offsetDays = 0, now = Date.now()): number {
+  const kstNow = new Date(now + KST);
   return (
-    <div className="rounded-card border border-border bg-surface p-6 shadow-card">
-      <h1 className="text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
-      <p className="mt-2 text-[14px] text-muted">
-        룸 × 시간 그리드 현황판. (M3에서 구현)
-      </p>
+    Date.UTC(
+      kstNow.getUTCFullYear(),
+      kstNow.getUTCMonth(),
+      kstNow.getUTCDate() + offsetDays,
+    ) - KST
+  );
+}
+
+export default async function AdminGridPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const db = createDb();
+
+  const branches = await db.select().from(schema.branches);
+  const branchId =
+    typeof sp.branch === "string" &&
+    branches.some((b) => b.id === sp.branch)
+      ? sp.branch
+      : branches[0]?.id;
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) {
+    return (
+      <div className="rounded-card border border-border bg-surface p-6">
+        <h1 className="text-[22px] font-semibold text-ink">
+          실시간 타임그리드
+        </h1>
+        <p className="mt-2 text-[14px] text-muted">등록된 지점이 없습니다</p>
+      </div>
+    );
+  }
+
+  const dayOffset = Number.isInteger(Number(sp.day)) ? Number(sp.day) : 0;
+  const dayStart = kstDayStart(dayOffset);
+
+  const rooms = await db
+    .select()
+    .from(schema.rooms)
+    .where(eq(schema.rooms.branchId, branch.id));
+
+  const bookings = await db
+    .select({
+      id: schema.slotBookings.id,
+      roomId: schema.slotBookings.roomId,
+      start: schema.slotBookings.startAt,
+      end: schema.slotBookings.endAt,
+      status: schema.slotBookings.status,
+      partySize: schema.slotBookings.partySize,
+      totalPrice: schema.slotBookings.totalPrice,
+      customerName: schema.customers.name,
+    })
+    .from(schema.slotBookings)
+    .leftJoin(
+      schema.customers,
+      eq(schema.slotBookings.customerId, schema.customers.id),
+    )
+    .where(
+      and(
+        eq(schema.slotBookings.branchId, branch.id),
+        lt(schema.slotBookings.startAt, new Date(dayStart + DAY)),
+        gt(schema.slotBookings.endAt, new Date(dayStart)),
+        ne(schema.slotBookings.status, "cancelled"),
+      ),
+    );
+
+  const dayLabel = new Intl.DateTimeFormat("ko-KR", {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+    timeZone: "Asia/Seoul",
+  }).format(new Date(dayStart));
+
+  const href = (offset: number) =>
+    `/admin/grid?branch=${branch.id}&day=${offset}`;
+
+  return (
+    <div>
+      {branches.length > 1 && (
+        <div className="mb-4 flex gap-2 overflow-x-auto">
+          {branches.map((b) => (
+            <a
+              key={b.id}
+              href={href(dayOffset).replace(`branch=${branch.id}`, `branch=${b.id}`)}
+              aria-current={b.id === branch.id ? "true" : undefined}
+              className={`shrink-0 rounded-chip border px-3 py-2 text-[13px] font-medium ${
+                b.id === branch.id
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-border bg-surface text-muted"
+              }`}
+            >
+              {b.name}
+            </a>
+          ))}
+        </div>
+      )}
+      <AdminDayGrid
+        branchId={branch.id}
+        rooms={rooms.map((r) => ({
+          id: r.id,
+          name: r.name,
+          capacity: r.capacity,
+        }))}
+        bookings={bookings.map((b) => ({
+          id: b.id,
+          roomId: b.roomId,
+          start: b.start.toISOString(),
+          end: b.end.toISOString(),
+          status: b.status as import("@/db/schema").BookingStatus,
+          partySize: b.partySize,
+          totalPrice: b.totalPrice,
+          customerName: b.customerName,
+        }))}
+        dayStartUtcMs={dayStart}
+        dayLabel={dayLabel}
+        openHour={branch.openHour}
+        closeHour={branch.closeHour}
+        prevHref={href(dayOffset - 1)}
+        nextHref={href(dayOffset + 1)}
+      />
     </div>
   );
 }
