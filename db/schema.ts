@@ -72,6 +72,27 @@ export const customers = pgTable(
 );
 
 /**
+ * One-time 6-digit codes for guest booking lookup (issue #22).
+ * Codes are hashed (never stored/rendered raw), expire, single-use,
+ * and attempts are bounded — see lib/lookup.ts.
+ */
+export const lookupCodes = pgTable(
+  "lookup_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    phone: text("phone").notNull(),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("lookup_codes_phone_idx").on(t.phone)],
+);
+
+/**
  * Double-booking is enforced at the DB layer by an exclusion constraint
  * (see drizzle/0001_*.sql):
  *   EXCLUDE USING gist (room_id WITH =, tstzrange(start_at, end_at) WITH &&)

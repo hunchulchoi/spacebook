@@ -22,17 +22,12 @@ export interface BookingFilters {
   to?: string;
 }
 
+import { BOOKING_STATUS_LABEL, formatKst } from "@/lib/booking-labels";
+export { BOOKING_STATUS_LABEL, formatKst };
+
 /** Table page size; export streams the full filtered set instead. */
 export const BOOKINGS_PAGE_SIZE = 100;
 export const BOOKINGS_EXPORT_LIMIT = 50_000;
-
-/** Korean labels shared by the table badge, filter chips, and CSV. */
-export const BOOKING_STATUS_LABEL: Record<BookingStatus, string> = {
-  confirmed: "예약 확정",
-  in_use: "이용 중",
-  cancelled: "취소됨",
-  blocked: "차단됨",
-};
 
 const KST = 9 * 3600_000;
 const DAY = 24 * 3600_000;
@@ -151,16 +146,6 @@ export async function fetchBookingRows(
     .offset(opts.offset ?? 0);
 
   return rows.map((r) => ({ ...r, status: r.status as BookingStatus }));
-}
-
-/** `YYYY-MM-DD HH:mm` in Asia/Seoul — matches what the table displays. */
-export function formatKst(d: Date): string {
-  const k = new Date(d.getTime() + KST);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${k.getUTCFullYear()}-${p(k.getUTCMonth() + 1)}-${p(k.getUTCDate())}` +
-    ` ${p(k.getUTCHours())}:${p(k.getUTCMinutes())}`
-  );
 }
 
 /**
