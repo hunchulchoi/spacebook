@@ -39,23 +39,57 @@ async function main() {
     .from(schema.rooms)
     .where(eq(schema.rooms.branchId, branch.id));
 
+  const photoBase =
+    (process.env.S3_PUBLIC_URL ?? "http://s3.devfor.link").replace(/\/+$/, "") +
+    "/" +
+    (process.env.S3_BUCKET ?? "spacebook");
+  interface RoomSpec {
+    capacity: number;
+    sizeM2: number;
+    hourlyPrice: number;
+    photoUrl: string;
+    amenities: string[];
+  }
+  const roomSpecs: Record<"A룸" | "B룸", RoomSpec> = {
+    A룸: {
+      capacity: 6,
+      sizeM2: 22,
+      hourlyPrice: 15000,
+      photoUrl: `${photoBase}/rooms/room-a.jpg`,
+      amenities: ["wifi", "projector", "whiteboard"],
+    },
+    B룸: {
+      capacity: 10,
+      sizeM2: 45,
+      hourlyPrice: 25000,
+      photoUrl: `${photoBase}/rooms/room-b.jpg`,
+      amenities: ["wifi", "tv", "speaker", "coffee"],
+    },
+  };
+
   let roomA = existingRooms.find((r) => r.name === "A룸");
   let roomB = existingRooms.find((r) => r.name === "B룸");
 
-  if (!roomA) {
-    [roomA] = await db
-      .insert(schema.rooms)
-      .values({ branchId: branch.id, name: "A룸", capacity: 6, hourlyPrice: 15000 })
-      .returning();
-    console.log("room created:", roomA.id);
+  for (const name of ["A룸", "B룸"] as const) {
+    const spec = roomSpecs[name];
+    const found = name === "A룸" ? roomA : roomB;
+    if (!found) {
+      const [created] = await db
+        .insert(schema.rooms)
+        .values({ branchId: branch.id, name, ...spec })
+        .returning();
+      if (name === "A룸") roomA = created;
+      else roomB = created;
+      console.log("room created:", created.id);
+    } else if (!found.photoUrl || found.amenities.length === 0) {
+      await db
+        .update(schema.rooms)
+        .set(spec)
+        .where(eq(schema.rooms.id, found.id));
+      console.log("room specs updated:", found.id);
+    }
   }
-  if (!roomB) {
-    [roomB] = await db
-      .insert(schema.rooms)
-      .values({ branchId: branch.id, name: "B룸", capacity: 10, hourlyPrice: 25000 })
-      .returning();
-    console.log("room created:", roomB.id);
-  }
+  if (!roomA || !roomB) throw new Error("room seed failed");
 
   let [customer] = await db
     .select()

@@ -40,7 +40,11 @@ export const rooms = pgTable(
       .references(() => branches.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     capacity: integer("capacity").notNull().default(4),
+    sizeM2: integer("size_m2").notNull().default(0),
     hourlyPrice: integer("hourly_price").notNull().default(0),
+    /** MinIO object URL — binaries live in S3, never Postgres */
+    photoUrl: text("photo_url"),
+    amenities: text("amenities").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
