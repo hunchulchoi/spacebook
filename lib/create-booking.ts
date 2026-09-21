@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
-import { feeBreakdown } from "@/lib/pricing";
+import { feeBreakdown, matchesPackageInterval } from "@/lib/pricing";
+import type { PackageKey } from "@/lib/slots";
 import {
   validateCheckout,
   normalizePhone,
@@ -46,6 +47,7 @@ export async function createBooking(
       branchId: schema.rooms.branchId,
       capacity: schema.rooms.capacity,
       hourlyPrice: schema.rooms.hourlyPrice,
+      extraPersonFeeHourly: schema.rooms.extraPersonFeeHourly,
     })
     .from(schema.rooms)
     .where(eq(schema.rooms.id, input.roomId))
@@ -57,7 +59,7 @@ export async function createBooking(
       errors: { time: "존재하지 않는 룸입니다" },
     };
   }
-  const { branchId, capacity, hourlyPrice } = room[0];
+  const { branchId, capacity, hourlyPrice, extraPersonFeeHourly } = room[0];
   if (input.partySize > capacity) {
     return {
       ok: false,
@@ -68,13 +70,31 @@ export async function createBooking(
 
   const start = new Date(input.startAt);
   const end = new Date(input.endAt);
+  const mode = input.mode ?? "hourly";
+
+  // Package price applies only to the exact fixed interval — a client
+  // can't claim day/overnight pricing for arbitrary ranges.
+  if (
+    (mode === "day" || mode === "overnight") &&
+    !matchesPackageInterval(mode as PackageKey, start, end)
+  ) {
+    return {
+      ok: false,
+      code: "invalid",
+      errors: { time: "패키지 시간대가 올바르지 않습니다" },
+    };
+  }
+
   const hours = (end.getTime() - start.getTime()) / 3600_000;
-  // totalPrice = what the guest actually pays (subtotal + fees − discount),
-  // identical to the breakdown shown at checkout — see lib/pricing.ts.
+  // totalPrice = what the guest actually pays (rental + extra-person
+  // + deposit), identical to the checkout breakdown — lib/pricing.ts.
   const totalPrice = feeBreakdown({
     hours,
     hourlyPrice,
     partySize: input.partySize,
+    mode: mode as "hourly" | PackageKey,
+    capacity,
+    extraFeePerHour: extraPersonFeeHourly,
   }).total;
   const phone = normalizePhone(input.phone);
   const name = input.name.trim();

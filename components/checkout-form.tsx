@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Toast, type ToastData } from "@/components/toast";
 import { submitBooking } from "@/app/(customer)/book/[roomId]/checkout/actions";
-import type { FeeBreakdown } from "@/lib/pricing";
+import type { FeeBreakdown, PriceMode } from "@/lib/pricing";
 
 /** crypto.randomUUID is HTTPS/localhost-only — fallback for plain-HTTP LAN */
 function genKey(): string {
@@ -23,6 +23,7 @@ export interface CheckoutFormProps {
   startAt: string; // ISO
   endAt: string; // ISO
   partySize: number;
+  mode: PriceMode;
   fees: FeeBreakdown;
 }
 
@@ -60,6 +61,7 @@ export function CheckoutForm({
   startAt,
   endAt,
   partySize,
+  mode,
   fees,
 }: CheckoutFormProps) {
   const [name, setName] = useState("");
@@ -76,6 +78,7 @@ export function CheckoutForm({
         startAt,
         endAt,
         partySize,
+        mode,
         name,
         phone,
         idempotencyKey: idemKey,
@@ -132,31 +135,25 @@ export function CheckoutForm({
             <dd className="font-medium text-ink">{partySize}명</dd>
           </div>
           <div className="flex justify-between border-t border-border pt-2">
-            <dt className="text-muted">이용료</dt>
+            <dt className="text-muted">공간 대여료</dt>
             <dd className="font-medium text-ink">
-              {fees.subtotal.toLocaleString("ko-KR")}원
+              {fees.rentalFee.toLocaleString("ko-KR")}원
             </dd>
           </div>
-          <div className="flex justify-between">
-            <dt className="text-muted">청소비</dt>
-            <dd className="font-medium text-ink">
-              {fees.cleaningFee.toLocaleString("ko-KR")}원
-            </dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-muted">서비스 수수료</dt>
-            <dd className="font-medium text-ink">
-              {fees.serviceFee.toLocaleString("ko-KR")}원
-            </dd>
-          </div>
-          {fees.discount > 0 && (
+          {fees.extraPersonFee > 0 && (
             <div className="flex justify-between">
-              <dt className="text-muted">장시간 할인 (7h+)</dt>
-              <dd className="font-medium text-accent">
-                −{fees.discount.toLocaleString("ko-KR")}원
+              <dt className="text-muted">추가 인원 요금</dt>
+              <dd className="font-medium text-ink">
+                {fees.extraPersonFee.toLocaleString("ko-KR")}원
               </dd>
             </div>
           )}
+          <div className="flex justify-between">
+            <dt className="text-muted">시설 보증금</dt>
+            <dd className="font-medium text-ink">
+              {fees.deposit.toLocaleString("ko-KR")}원
+            </dd>
+          </div>
           <div className="flex justify-between border-t border-border pt-2">
             <dt className="text-muted">결제 금액</dt>
             <dd className="text-[16px] font-semibold text-accent">
@@ -173,6 +170,10 @@ export function CheckoutForm({
             </dd>
           </div>
         </dl>
+        <p className="mt-3 border-t border-border pt-3 text-[12px] text-muted">
+          보증금 {fees.deposit.toLocaleString("ko-KR")}원은 퇴실 점검 후
+          전액 환불됩니다
+        </p>
       </section>
 
       <form onSubmit={submit} className="space-y-4">

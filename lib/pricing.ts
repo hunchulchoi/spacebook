@@ -1,49 +1,92 @@
+import { PACKAGES, type PackageKey } from "@/lib/slots";
+
 /**
- * Booking fee model — shared by the booking step (client), the
- * checkout page (server), and create/move booking writes so the
- * displayed total always equals the stored totalPrice.
+ * Booking fee model (docs/07-mobile-booking-ux Step 3) — shared by the
+ * booking step (client), the checkout page (server), and
+ * create/move booking writes so the displayed total always equals
+ * the stored totalPrice.
  *
- * - subtotal   = duration(h) × hourlyPrice, rounded to 원
- * - cleaning   = flat ₩5,000 per booking
- * - service    = 5% of subtotal, rounded to 원
- * - discount   = 10% of subtotal when duration ≥ 7h (day/overnight
- *                packages and any long stay), rounded to 원
- * - total      = subtotal + cleaning + service − discount
- * - perPerson  = round(total / headcount) — display share, 원 단위 반올림
+ * - rentalFee      = hourly: round(hours × hourlyPrice)
+ *                    package: flat PACKAGE_PRICE (day ₩120,000 /
+ *                    overnight ₩150,000)
+ * - extraPersonFee = max(0, party − min(BASE_HEADCOUNT, capacity))
+ *                    × hours × room.extraPersonFeeHourly (₩5,000 기본)
+ *                    — packages use their fixed duration as hours
+ * - deposit        = flat ₩30,000, refundable after checkout inspection
+ * - total          = rentalFee + extraPersonFee + deposit
+ * - perPerson      = round(total / party) — display share, 원 단위 반올림
  */
-export const CLEANING_FEE_KRW = 5_000;
-export const SERVICE_FEE_RATE = 0.05;
-export const LONG_STAY_MIN_HOURS = 7;
-export const LONG_STAY_DISCOUNT_RATE = 0.1;
+export const BASE_HEADCOUNT = 4;
+export const DEPOSIT_KRW = 30_000;
+export const PACKAGE_PRICE: Record<PackageKey, number> = {
+  day: 120_000,
+  overnight: 150_000,
+};
+
+export type PriceMode = "hourly" | PackageKey;
 
 export interface FeeBreakdown {
-  subtotal: number;
-  cleaningFee: number;
-  serviceFee: number;
-  discount: number;
+  rentalFee: number;
+  extraPersonFee: number;
+  deposit: number;
   total: number;
   perPerson: number;
+}
+
+/** Package duration in hours (drives the extra-person fee). */
+export function packageHours(key: PackageKey): number {
+  const p = PACKAGES[key];
+  return p.daySpan * 24 + p.endHour - p.startHour;
 }
 
 export function feeBreakdown(input: {
   hours: number;
   hourlyPrice: number;
   partySize: number;
+  mode?: PriceMode;
+  capacity?: number;
+  extraFeePerHour?: number;
 }): FeeBreakdown {
-  const subtotal = Math.round(input.hours * input.hourlyPrice);
-  const serviceFee = Math.round(subtotal * SERVICE_FEE_RATE);
-  const discount =
-    input.hours >= LONG_STAY_MIN_HOURS
-      ? Math.round(subtotal * LONG_STAY_DISCOUNT_RATE)
-      : 0;
-  const total = subtotal + CLEANING_FEE_KRW + serviceFee - discount;
+  const mode = input.mode ?? "hourly";
+  const hours =
+    mode === "hourly" ? input.hours : packageHours(mode as PackageKey);
+  const rentalFee =
+    mode === "hourly"
+      ? Math.round(input.hours * input.hourlyPrice)
+      : PACKAGE_PRICE[mode as PackageKey];
+  const base = Math.min(BASE_HEADCOUNT, input.capacity ?? BASE_HEADCOUNT);
+  const extra = Math.max(0, input.partySize - base);
+  const extraPersonFee = Math.round(
+    extra * hours * (input.extraFeePerHour ?? 5_000),
+  );
+  const total = rentalFee + extraPersonFee + DEPOSIT_KRW;
   const perPerson = Math.round(total / Math.max(1, input.partySize));
   return {
-    subtotal,
-    cleaningFee: CLEANING_FEE_KRW,
-    serviceFee,
-    discount,
+    rentalFee,
+    extraPersonFee,
+    deposit: DEPOSIT_KRW,
     total,
     perPerson,
   };
+}
+
+const KST = 9 * 3600_000;
+const DAY = 24 * 3600_000;
+
+/**
+ * Whether `start`/`end` exactly match package `key`'s fixed interval on
+ * the KST day containing `start` — server-side check so a package price
+ * can't be claimed for arbitrary times.
+ */
+export function matchesPackageInterval(
+  key: PackageKey,
+  start: Date,
+  end: Date,
+): boolean {
+  const p = PACKAGES[key];
+  const kstDayUtc =
+    Math.floor((start.getTime() + KST) / DAY) * DAY - KST;
+  const ps = kstDayUtc + p.startHour * 3600_000;
+  const pe = kstDayUtc + (p.daySpan * 24 + p.endHour) * 3600_000;
+  return start.getTime() === ps && end.getTime() === pe;
 }

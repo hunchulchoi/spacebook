@@ -43,6 +43,10 @@ export const rooms = pgTable(
     capacity: integer("capacity").notNull().default(4),
     sizeM2: integer("size_m2").notNull().default(0),
     hourlyPrice: integer("hourly_price").notNull().default(0),
+    /** Per-hour surcharge for each guest beyond BASE_HEADCOUNT (docs/07). */
+    extraPersonFeeHourly: integer("extra_person_fee_hourly")
+      .notNull()
+      .default(5000),
     /** MinIO object URL — binaries live in S3, never Postgres */
     photoUrl: text("photo_url"),
     amenities: text("amenities").array().notNull().default([]),

@@ -135,7 +135,7 @@ run("createBooking (DB)", () => {
     if (!res.ok && res.code === "invalid") expect(res.errors.time).toBeTruthy();
   });
 
-  it("stores total price = subtotal + fees (lib/pricing model)", async () => {
+  it("stores total price = rental + extra + deposit (lib/pricing model)", async () => {
     const res = await createBooking(
       db,
       input({
@@ -149,8 +149,72 @@ run("createBooking (DB)", () => {
         .select({ totalPrice: schema.slotBookings.totalPrice })
         .from(schema.slotBookings)
         .where(eq(schema.slotBookings.id, res.bookingId));
-      // 1.5h × 10000 = 15000 + 청소비 5000 + 수수료 750 → 20750
-      expect(row.totalPrice).toBe(20750);
+      // 1.5h × 10000 = 15000 + 보증금 30000 → 45000
+      expect(row.totalPrice).toBe(45000);
     }
+  });
+
+  it("charges extra-person fee for guests beyond base headcount", async () => {
+    const [big] = await db
+      .insert(schema.rooms)
+      .values({ branchId, name: "room-big", capacity: 8, hourlyPrice: 10000 })
+      .returning();
+    const res = await createBooking(
+      db,
+      input({
+        roomId: big.id,
+        partySize: 6,
+        startAt: "2031-03-04T10:00:00+09:00",
+        endAt: "2031-03-04T12:00:00+09:00",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const [row] = await db
+        .select({ totalPrice: schema.slotBookings.totalPrice })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, res.bookingId));
+      // 2h×10000 + 2명×5000×2h + 30000 = 20000+20000+30000 = 70000
+      expect(row.totalPrice).toBe(70000);
+    }
+  });
+
+  it("day package at its exact interval stores the flat price", async () => {
+    const res = await createBooking(
+      db,
+      input({
+        mode: "day",
+        startAt: "2031-03-05T10:00:00+09:00",
+        endAt: "2031-03-05T17:00:00+09:00",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const [row] = await db
+        .select({ totalPrice: schema.slotBookings.totalPrice })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, res.bookingId));
+      // 120,000 flat + 30,000 deposit
+      expect(row.totalPrice).toBe(150000);
+    }
+  });
+
+  it("package mode on a non-package interval is rejected", async () => {
+    const res = await createBooking(
+      db,
+      input({
+        mode: "day",
+        startAt: "2031-03-06T10:00:00+09:00",
+        endAt: "2031-03-06T13:00:00+09:00",
+      }),
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok && res.code === "invalid") expect(res.errors.time).toBeTruthy();
+  });
+
+  it("unknown mode is rejected by validation", async () => {
+    const res = await createBooking(db, input({ mode: "vip" }));
+    expect(res.ok).toBe(false);
+    if (!res.ok && res.code === "invalid") expect(res.errors.request).toBeTruthy();
   });
 });

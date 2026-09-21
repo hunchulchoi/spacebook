@@ -88,6 +88,38 @@ export function packageInterval(
   };
 }
 
+/**
+ * Chip tap semantics: first tap anchors; tapping outside the current
+ * range extends to a contiguous block (only when every spanned chip is
+ * free); tapping an edge chip shrinks; tapping inside resets to that
+ * chip. Returns the new index list — never duplicates indices, since
+ * duplicates break selectionFromChips' contiguity check.
+ */
+export function nextChipPick(
+  picked: number[],
+  i: number,
+  slots: Slot[],
+): number[] {
+  if (picked.includes(i)) {
+    if (i === Math.min(...picked) || i === Math.max(...picked)) {
+      return picked.filter((x) => x !== i);
+    }
+    return [i];
+  }
+  if (picked.length === 0) return [i];
+  const min = Math.min(...picked);
+  const max = Math.max(...picked);
+  if (i < min) {
+    const range = slots.slice(i, max + 1);
+    return range.every((s) => !s.taken) ? range.map((_, k) => i + k) : [i];
+  }
+  if (i > max) {
+    const range = slots.slice(min, i + 1);
+    return range.every((s) => !s.taken) ? range.map((_, k) => min + k) : [i];
+  }
+  return [i];
+}
+
 /** A selection is bookable only if it overlaps no existing booking. */
 export function isAvailable(sel: Interval, bookings: Interval[]): boolean {
   const s = sel.start.getTime();

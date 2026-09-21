@@ -20,6 +20,7 @@ import {
   FOCUS_BOOKING_EVENT,
 } from "@/lib/notify";
 import { refundRate } from "@/lib/refund";
+import { feeBreakdown } from "@/lib/pricing";
 import {
   moveBookingAction,
   cancelBookingAction,
@@ -50,6 +51,7 @@ export interface AdminDayGridProps {
     name: string;
     capacity: number;
     hourlyPrice: number;
+    extraPersonFeeHourly?: number;
   }[];
   bookings: (Omit<GridBooking, "start" | "end"> & {
     start: string;
@@ -129,6 +131,8 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     startMs: number;
     endMs: number;
     hourlyPrice: number;
+    capacity: number;
+    extraFeePerHour?: number;
   } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
   const [notifPerm, setNotifPerm] = useState<string>("unsupported");
@@ -302,6 +306,8 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         startMs: p[0],
         endMs: p[1],
         hourlyPrice: room?.hourlyPrice ?? 0,
+        capacity: room?.capacity ?? 0,
+        extraFeePerHour: room?.extraPersonFeeHourly,
       });
     };
     const up = () => {
@@ -696,11 +702,17 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   <dt className="text-muted">변경 금액</dt>
                   <dd className="text-[15px] font-semibold text-ink">
                     {(() => {
-                      const next = Math.round(
-                        ((confirmMove.endMs - confirmMove.startMs) /
-                          3600_000) *
-                          confirmMove.hourlyPrice,
-                      );
+                      // same model moveBooking stores — hourly reprice
+                      // incl. extra-person fee + deposit
+                      const next = feeBreakdown({
+                        hours:
+                          (confirmMove.endMs - confirmMove.startMs) /
+                          3600_000,
+                        hourlyPrice: confirmMove.hourlyPrice,
+                        partySize: confirmMove.booking.partySize,
+                        capacity: confirmMove.capacity,
+                        extraFeePerHour: confirmMove.extraFeePerHour,
+                      }).total;
                       const delta = next - confirmMove.booking.totalPrice;
                       return `${next.toLocaleString("ko-KR")}원${
                         delta === 0

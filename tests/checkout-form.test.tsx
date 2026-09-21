@@ -10,7 +10,8 @@ const props = {
   startAt: "2030-06-01T01:00:00.000Z", // 10:00 KST
   endAt: "2030-06-01T03:00:00.000Z", // 12:00 KST
   partySize: 3,
-  // 2h × 10000: subtotal 20000 + 청소비 5000 + 수수료 1000 = 26000
+  mode: "hourly" as const,
+  // 2h × 10000: 대여료 20000 + 보증금 30000 = 50000
   fees: feeBreakdown({ hours: 2, hourlyPrice: 10000, partySize: 3 }),
 };
 
@@ -26,22 +27,39 @@ describe("CheckoutForm", () => {
   it("shows summary: time range, party, price", () => {
     expect(html).toContain("10:00–12:00");
     expect(html).toContain("3명");
-    expect(html).toContain("26,000원");
+    expect(html).toContain("50,000원");
   });
 
   it("shows the fee breakdown rows and per-person share", () => {
-    expect(html).toContain("이용료");
+    expect(html).toContain("공간 대여료");
     expect(html).toContain("20,000원");
-    expect(html).toContain("청소비");
-    expect(html).toContain("5,000원");
-    expect(html).toContain("서비스 수수료");
-    expect(html).toContain("1,000원");
+    expect(html).toContain("시설 보증금");
+    expect(html).toContain("30,000원");
+    expect(html).toContain("퇴실 점검 후"); // refundable note
     expect(html).toContain("1인당 부담");
-    expect(html).toContain("8,667원"); // round(26000/3)
+    expect(html).toContain("16,667원"); // round(50000/3)
+  });
+
+  it("shows the extra-person row only when party exceeds the base", () => {
+    const extra = renderToStaticMarkup(
+      createElement(CheckoutForm, {
+        ...props,
+        partySize: 6,
+        fees: feeBreakdown({
+          hours: 2,
+          hourlyPrice: 10000,
+          partySize: 6,
+          capacity: 8,
+        }),
+      }),
+    );
+    expect(extra).toContain("추가 인원 요금");
+    expect(extra).toContain("20,000원"); // 2 extra × 5,000 × 2h
+    expect(html).not.toContain("추가 인원 요금");
   });
 
   it("pay CTA shows ₩ amount", () => {
-    expect(html).toContain("₩26,000 결제하기");
+    expect(html).toContain("₩50,000 결제하기");
   });
 
   it("no native dialogs / no multi-datetime inputs", () => {

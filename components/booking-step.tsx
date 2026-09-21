@@ -7,6 +7,7 @@ import {
   selectionFromChips,
   packageInterval,
   isAvailable,
+  nextChipPick,
   PACKAGES,
   type Interval,
   type PackageKey,
@@ -61,11 +62,24 @@ function readInitFromUrl(): { mode: Mode; dayIdx: number; party: number } {
   };
 }
 
+// URL init must run post-mount — reading window.location during render
+// makes the client tree differ from the SSR tree (hydration mismatch).
+function useUrlInit(
+  apply: (v: { mode: Mode; dayIdx: number; party: number }) => void,
+) {
+  useEffect(() => {
+    apply(readInitFromUrl());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 export interface BookingStepProps {
   roomId: string;
   roomName: string;
   capacity: number;
   hourlyPrice: number;
+  /** per-hour surcharge for guests beyond the base headcount */
+  extraPersonFeeHourly?: number;
   openHour: number;
   closeHour: number;
   /** UTC ms of KST-midnight for today and tomorrow */
@@ -81,17 +95,22 @@ export function BookingStep({
   roomName,
   capacity,
   hourlyPrice,
+  extraPersonFeeHourly,
   openHour,
   closeHour,
   dayStartsUtcMs,
   bookings,
   nowMs,
 }: BookingStepProps) {
-  const init = useMemo(readInitFromUrl, []);
-  const [mode, setMode] = useState<Mode>(init.mode);
-  const [dayIdx, setDayIdx] = useState(init.dayIdx);
+  const [mode, setMode] = useState<Mode>("hourly");
+  const [dayIdx, setDayIdx] = useState(0);
   const [picked, setPicked] = useState<number[]>([]);
-  const [party, setParty] = useState(init.party);
+  const [party, setParty] = useState(1);
+  useUrlInit((v) => {
+    setMode(v.mode);
+    setDayIdx(v.dayIdx);
+    setParty(Math.min(Math.max(1, v.party), capacity));
+  });
   const now = nowMs ?? Date.now();
 
   const dayStart = dayStartsUtcMs[dayIdx];
@@ -137,7 +156,14 @@ export function BookingStep({
   const hours = selection
     ? (selection.end.getTime() - selection.start.getTime()) / 3600_000
     : 0;
-  const fees = feeBreakdown({ hours, hourlyPrice, partySize: party });
+  const fees = feeBreakdown({
+    hours,
+    hourlyPrice,
+    partySize: party,
+    mode,
+    capacity,
+    extraFeePerHour: extraPersonFeeHourly,
+  });
 
   const selStartIso = selection?.start.toISOString() ?? "";
   const selEndIso = selection?.end.toISOString() ?? "";
@@ -157,34 +183,7 @@ export function BookingStep({
   }, [mode, dayIdx, party, selStartIso, selEndIso, roomId]);
 
   function tapChip(i: number) {
-    setPicked((prev) => {
-      if (prev.includes(i)) {
-        // only edge chips may deselect; otherwise reset to that chip
-        if (i === Math.min(...prev) || i === Math.max(...prev)) {
-          return prev.filter((x) => x !== i);
-        }
-        return [i];
-      }
-      if (prev.length === 0) return [i];
-      const min = Math.min(...prev);
-      const max = Math.max(...prev);
-      // extend only if the whole spanned range is selectable —
-      // the range already covers prev, so return it (concat would
-      // duplicate indices and break selectionFromChips' contiguity check)
-      if (i < min) {
-        const range = slots.slice(i, max + 1);
-        return range.every((s) => !s.taken)
-          ? range.map((_, k) => i + k)
-          : [i];
-      }
-      if (i > max) {
-        const range = slots.slice(min, i + 1);
-        return range.every((s) => !s.taken)
-          ? range.map((_, k) => min + k)
-          : [i];
-      }
-      return [i];
-    });
+    setPicked((prev) => nextChipPick(prev, i, slots));
   }
 
   const pickedSet = new Set(picked);
@@ -363,11 +362,10 @@ export function BookingStep({
                   </span>
                 </p>
                 <p className="text-[11px] text-muted">
-                  이용료 {fees.subtotal.toLocaleString("ko-KR")} + 청소비{" "}
-                  {fees.cleaningFee.toLocaleString("ko-KR")} + 수수료{" "}
-                  {fees.serviceFee.toLocaleString("ko-KR")}
-                  {fees.discount > 0 &&
-                    ` − 장시간 할인 ${fees.discount.toLocaleString("ko-KR")}`}
+                  대여료 {fees.rentalFee.toLocaleString("ko-KR")}
+                  {fees.extraPersonFee > 0 &&
+                    ` + 인원 ${fees.extraPersonFee.toLocaleString("ko-KR")}`}{" "}
+                  + 보증금 {fees.deposit.toLocaleString("ko-KR")}
                 </p>
               </>
             )}
@@ -379,7 +377,7 @@ export function BookingStep({
                     selection.start.toISOString(),
                   )}&end=${encodeURIComponent(
                     selection.end.toISOString(),
-                  )}&party=${party}`
+                  )}&party=${party}&mode=${mode}`
                 : "#"
             }
             aria-disabled={!selection}

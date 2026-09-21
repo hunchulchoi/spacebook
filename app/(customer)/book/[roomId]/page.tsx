@@ -67,6 +67,7 @@ export default async function RoomBookingPage({
       roomName={room.name}
       capacity={room.capacity}
       hourlyPrice={room.hourlyPrice}
+      extraPersonFeeHourly={room.extraPersonFeeHourly}
       openHour={branch?.openHour ?? 9}
       closeHour={branch?.closeHour ?? 22}
       dayStartsUtcMs={[d0, d1]}

@@ -5,6 +5,7 @@ import {
   selectionFromChips,
   packageInterval,
   isAvailable,
+  nextChipPick,
   priceForSelection,
   PACKAGES,
   type Interval,
@@ -95,6 +96,44 @@ describe("packageInterval + isAvailable", () => {
       { start: new Date(day0 + 26 * H), end: new Date(day0 + 28 * H) }, // 02:00–04:00 next day
     ];
     expect(isAvailable(on, earlyNextDay)).toBe(false);
+  });
+});
+
+describe("nextChipPick (tap semantics)", () => {
+  const slots = buildSlots({ openHour: 9, closeHour: 12, dayStartUtcMs: day0 });
+
+  it("first tap anchors a single chip", () => {
+    expect(nextChipPick([], 2, slots)).toEqual([2]);
+  });
+
+  it("tapping later extends to a contiguous range without duplicates", () => {
+    // regression: concatenating prev with the range duplicated indices
+    // and made selectionFromChips reject a valid 10:00→12:00 pick
+    const next = nextChipPick([2], 4, slots);
+    expect(next).toEqual([2, 3, 4]);
+    const sel = selectionFromChips(next.map((i) => slots[i]));
+    expect(sel).not.toBeNull();
+    expect(sel!.start.getTime()).toBe(day0 + 10 * H);
+    expect(sel!.end.getTime()).toBe(day0 + 11.5 * H);
+  });
+
+  it("tapping earlier extends backward contiguously", () => {
+    expect(nextChipPick([2, 3, 4], 0, slots)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("edge chip tap shrinks the selection", () => {
+    expect(nextChipPick([0, 1, 2], 0, slots)).toEqual([1, 2]);
+    expect(nextChipPick([0, 1, 2], 2, slots)).toEqual([0, 1]);
+  });
+
+  it("tapping a picked middle chip resets to it", () => {
+    expect(nextChipPick([0, 1, 2], 1, slots)).toEqual([1]);
+  });
+
+  it("extension blocked by a taken chip falls back to the tapped chip", () => {
+    const withTaken = slots.map((s, i) => (i === 3 ? { ...s, taken: true } : s));
+    expect(nextChipPick([0], 5, withTaken)).toEqual([5]);
+    expect(nextChipPick([4, 5], 0, withTaken)).toEqual([0]);
   });
 });
 

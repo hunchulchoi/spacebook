@@ -1,63 +1,109 @@
 import { describe, it, expect } from "vitest";
 import {
   feeBreakdown,
-  CLEANING_FEE_KRW,
-  SERVICE_FEE_RATE,
-  LONG_STAY_MIN_HOURS,
-  LONG_STAY_DISCOUNT_RATE,
+  matchesPackageInterval,
+  BASE_HEADCOUNT,
+  DEPOSIT_KRW,
+  PACKAGE_PRICE,
 } from "@/lib/pricing";
 
-describe("feeBreakdown", () => {
-  it("computes subtotal from duration × hourlyPrice (30-min units)", () => {
-    const b = feeBreakdown({ hours: 1.5, hourlyPrice: 10000, partySize: 2 });
-    expect(b.subtotal).toBe(15000);
+const base = { hours: 3, hourlyPrice: 20000, partySize: 4 };
+
+describe("feeBreakdown (docs/07 spec)", () => {
+  it("spec example: 20,000×3h + 2 extra × 5,000×3h + 30,000 deposit = 120,000", () => {
+    const b = feeBreakdown({
+      hours: 3,
+      hourlyPrice: 20000,
+      partySize: 6,
+      capacity: 8,
+    });
+    expect(b.rentalFee).toBe(60000);
+    expect(b.extraPersonFee).toBe(30000);
+    expect(b.deposit).toBe(DEPOSIT_KRW);
+    expect(b.total).toBe(120000);
   });
 
-  it("adds a flat cleaning fee and 5% service fee", () => {
-    const b = feeBreakdown({ hours: 2, hourlyPrice: 10000, partySize: 4 });
-    expect(b.subtotal).toBe(20000);
-    expect(b.cleaningFee).toBe(CLEANING_FEE_KRW);
-    expect(b.serviceFee).toBe(Math.round(20000 * SERVICE_FEE_RATE));
-    expect(b.discount).toBe(0);
-    expect(b.total).toBe(20000 + b.cleaningFee + b.serviceFee);
+  it("no extra fee at or under the base headcount", () => {
+    const b = feeBreakdown({ ...base, partySize: BASE_HEADCOUNT });
+    expect(b.extraPersonFee).toBe(0);
+    expect(b.total).toBe(60000 + DEPOSIT_KRW);
   });
 
-  it("applies the long-stay discount at exactly the threshold", () => {
-    const below = feeBreakdown({
-      hours: LONG_STAY_MIN_HOURS - 0.5,
-      hourlyPrice: 10000,
-      partySize: 1,
+  it("base headcount clamps to room capacity", () => {
+    // 3-person room: base = 3, so 4 guests → 1 extra
+    const b = feeBreakdown({ ...base, partySize: 4, capacity: 3 });
+    expect(b.extraPersonFee).toBe(1 * 3 * 5000);
+  });
+
+  it("packages charge their flat price, not duration × hourly", () => {
+    const b = feeBreakdown({
+      hours: 7,
+      hourlyPrice: 20000, // would be 140,000 hourly
+      partySize: 4,
+      mode: "day",
     });
-    const at = feeBreakdown({
-      hours: LONG_STAY_MIN_HOURS,
-      hourlyPrice: 10000,
-      partySize: 1,
+    expect(b.rentalFee).toBe(PACKAGE_PRICE.day); // 120,000
+    expect(b.total).toBe(PACKAGE_PRICE.day + DEPOSIT_KRW);
+  });
+
+  it("package extra-person fee uses the fixed package duration", () => {
+    const b = feeBreakdown({
+      hours: 7,
+      hourlyPrice: 20000,
+      partySize: 6, // 2 extra
+      capacity: 8,
+      mode: "overnight", // 13h
     });
-    expect(below.discount).toBe(0);
-    expect(at.discount).toBe(
-      Math.round(at.subtotal * LONG_STAY_DISCOUNT_RATE),
-    );
-    expect(at.total).toBe(
-      at.subtotal - at.discount + at.cleaningFee + at.serviceFee,
-    );
+    expect(b.rentalFee).toBe(PACKAGE_PRICE.overnight); // 150,000
+    expect(b.extraPersonFee).toBe(2 * 13 * 5000); // 130,000
   });
 
   it("per-person share = total ÷ headcount, rounded to the nearest 원", () => {
-    // total 20750 / 3명 = 6916.67 → 6917
     const b = feeBreakdown({ hours: 1.5, hourlyPrice: 10000, partySize: 3 });
     expect(b.perPerson).toBe(Math.round(b.total / 3));
+    expect(feeBreakdown({ ...base, partySize: 1 }).perPerson).toBe(
+      feeBreakdown({ ...base, partySize: 1 }).total,
+    );
   });
 
-  it("partySize 1 → perPerson equals total", () => {
-    const b = feeBreakdown({ hours: 1, hourlyPrice: 8000, partySize: 1 });
-    expect(b.perPerson).toBe(b.total);
+  it("extraFeePerHour honors a room-level override", () => {
+    const b = feeBreakdown({
+      hours: 2,
+      hourlyPrice: 10000,
+      partySize: 6,
+      capacity: 8,
+      extraFeePerHour: 8000,
+    });
+    expect(b.extraPersonFee).toBe(2 * 2 * 8000);
+  });
+});
+
+describe("matchesPackageInterval", () => {
+  // KST day 2031-05-10: day = 10:00–17:00, overnight = 19:00→익일 08:00
+  const dayStart = new Date("2031-05-10T10:00:00+09:00");
+  const dayEnd = new Date("2031-05-10T17:00:00+09:00");
+  const onStart = new Date("2031-05-10T19:00:00+09:00");
+  const onEnd = new Date("2031-05-11T08:00:00+09:00");
+
+  it("accepts exact package intervals", () => {
+    expect(matchesPackageInterval("day", dayStart, dayEnd)).toBe(true);
+    expect(matchesPackageInterval("overnight", onStart, onEnd)).toBe(true);
   });
 
-  it("zero hours → zero subtotal but fees still apply", () => {
-    const b = feeBreakdown({ hours: 0, hourlyPrice: 10000, partySize: 2 });
-    expect(b.subtotal).toBe(0);
-    expect(b.serviceFee).toBe(0);
-    expect(b.discount).toBe(0);
-    expect(b.total).toBe(CLEANING_FEE_KRW);
+  it("rejects same-duration but shifted or hourly-shaped ranges", () => {
+    expect(
+      matchesPackageInterval(
+        "day",
+        new Date("2031-05-10T11:00:00+09:00"),
+        new Date("2031-05-10T18:00:00+09:00"),
+      ),
+    ).toBe(false);
+    expect(
+      matchesPackageInterval(
+        "day",
+        new Date("2031-05-10T10:00:00+09:00"),
+        new Date("2031-05-10T16:30:00+09:00"),
+      ),
+    ).toBe(false);
   });
 });

@@ -71,6 +71,13 @@
       "when": 1789984893387,
       "tag": "0009_lookup_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1789987405538,
+      "tag": "0010_rooms_extra_fee",
+      "breakpoints": true
     }
   ]
 }

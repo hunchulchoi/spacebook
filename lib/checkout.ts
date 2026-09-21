@@ -6,6 +6,8 @@ export interface CheckoutInput {
   name: string;
   phone: string;
   idempotencyKey: string;
+  /** "hourly" (default) or a package key — packages are flat-priced. */
+  mode?: string;
 }
 
 export interface CheckoutErrors {
@@ -65,6 +67,14 @@ export function validateCheckout(input: CheckoutInput): CheckoutErrors | null {
     errors.party = "인원이 올바르지 않습니다";
   }
   if (!UUID_RE.test(input.roomId)) {
+    errors.request = "잘못된 예약 요청입니다";
+  }
+  if (
+    input.mode !== undefined &&
+    input.mode !== "hourly" &&
+    input.mode !== "day" &&
+    input.mode !== "overnight"
+  ) {
     errors.request = "잘못된 예약 요청입니다";
   }
   return Object.keys(errors).length ? errors : null;

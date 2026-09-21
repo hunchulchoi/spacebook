@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "extra_person_fee_hourly" integer DEFAULT 5000 NOT NULL;

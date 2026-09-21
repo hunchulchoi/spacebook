@@ -58,6 +58,8 @@ export async function moveBooking(
       const [room] = await tx
         .select({
           hourlyPrice: schema.rooms.hourlyPrice,
+          extraPersonFeeHourly: schema.rooms.extraPersonFeeHourly,
+          capacity: schema.rooms.capacity,
           openHour: schema.branches.openHour,
           closeHour: schema.branches.closeHour,
         })
@@ -95,7 +97,9 @@ export async function moveBooking(
         .limit(1);
       if (overlap.length > 0) return { ok: false, code: "conflict" };
 
-      // Same fee model as checkout — stored totalPrice is the paid total.
+      // Same fee model as checkout — stored totalPrice is the paid
+      // total. Admin moves always reprice hourly (a moved package
+      // loses its flat rate — documented in docs/21).
       const totalPrice =
         bk.status === "blocked"
           ? 0
@@ -103,6 +107,8 @@ export async function moveBooking(
               hours: (e - s) / 3600_000,
               hourlyPrice: room.hourlyPrice,
               partySize: bk.partySize,
+              capacity: room.capacity,
+              extraFeePerHour: room.extraPersonFeeHourly,
             }).total;
 
       await tx
