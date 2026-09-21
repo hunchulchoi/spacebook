@@ -52,6 +52,7 @@ export interface GridRow {
   roomId: string;
   roomName: string;
   capacity: number;
+  hourlyPrice: number;
   cells: GridCell[];
 }
 
@@ -64,7 +65,7 @@ export function buildDayGrid({
   dayStartUtcMs,
   stepMin = 60,
 }: {
-  rooms: { id: string; name: string; capacity: number }[];
+  rooms: { id: string; name: string; capacity: number; hourlyPrice?: number }[];
   bookings: GridBooking[];
   openHour: number;
   closeHour: number;
@@ -82,6 +83,12 @@ export function buildDayGrid({
     ) {
       cells.push(cellStatus(t, Math.min(t + step, dayStartUtcMs + closeHour * 3600_000), roomBookings));
     }
-    return { roomId: room.id, roomName: room.name, capacity: room.capacity, cells };
+    return {
+      roomId: room.id,
+      roomName: room.name,
+      capacity: room.capacity,
+      hourlyPrice: room.hourlyPrice ?? 0,
+      cells,
+    };
   });
 }

@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(admin)/admin/grid/actions", () => ({
   createBlock: async () => ({ ok: true }),
   adminCreateBooking: async () => ({ ok: true }),
+  moveBookingAction: async () => ({ ok: true }),
 }));
 
 import { AdminDayGrid } from "@/components/admin-day-grid";
@@ -19,8 +20,8 @@ const day0 = Date.UTC(2030, 4, 31, 15);
 const props = {
   branchId: "b1",
   rooms: [
-    { id: "r1", name: "A룸", capacity: 4 },
-    { id: "r2", name: "B룸", capacity: 8 },
+    { id: "r1", name: "A룸", capacity: 4, hourlyPrice: 15000 },
+    { id: "r2", name: "B룸", capacity: 8, hourlyPrice: 25000 },
   ],
   bookings: [
     {

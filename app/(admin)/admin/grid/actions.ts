@@ -2,6 +2,7 @@
 
 import { createDb } from "@/db";
 import { blockSlot } from "@/lib/admin-slot";
+import { moveBooking } from "@/lib/move-booking";
 import { createBooking } from "@/lib/create-booking";
 import type { CheckoutInput } from "@/lib/checkout";
 
@@ -25,6 +26,30 @@ export async function adminCreateBooking(
     };
   }
   return { ok: false, message: res.message };
+}
+
+/** Move/resize a booking — recalculates price, stamps audit fields. */
+export async function moveBookingAction(input: {
+  bookingId: string;
+  startAt: string; // ISO
+  endAt: string; // ISO
+}): Promise<AdminBlockResult> {
+  const res = await moveBooking(createDb(), {
+    bookingId: input.bookingId,
+    startAt: new Date(input.startAt),
+    endAt: new Date(input.endAt),
+    actor: "admin",
+  });
+  if (res.ok) return { ok: true };
+  return {
+    ok: false,
+    message:
+      res.code === "conflict"
+        ? "해당 시간에 예약이 이미 있습니다"
+        : res.code === "not_found"
+          ? "예약을 찾을 수 없습니다"
+          : "이동할 수 없습니다",
+  };
 }
 
 export async function createBlock(input: {

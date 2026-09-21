@@ -1,0 +1,119 @@
+import { eq, ne, and, lt, gt } from "drizzle-orm";
+import { schema, type Db } from "@/db";
+
+export type MoveResult =
+  | { ok: true; bookingId: string; totalPrice: number }
+  | { ok: false; code: "conflict" | "invalid" | "not_found" };
+
+function pgCode(e: unknown): string | undefined {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code ?? err?.cause?.code;
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Move/resize a booking inside a transaction.
+ * - validates room + 30-min alignment + ≤24h
+ * - pre-checks overlap excluding self (friendly "conflict" result);
+ *   the exclusion constraint is still the hard gate under races
+ * - recomputes totalPrice from the room's hourlyPrice
+ * - stamps updatedAt/updatedBy audit fields
+ */
+export async function moveBooking(
+  db: Db,
+  input: {
+    bookingId: string;
+    startAt: Date;
+    endAt: Date;
+    actor?: string;
+  },
+): Promise<MoveResult> {
+  const s = input.startAt.getTime();
+  const e = input.endAt.getTime();
+  if (
+    !UUID_RE.test(input.bookingId) ||
+    e <= s ||
+    s % (30 * 60_000) !== 0 ||
+    e % (30 * 60_000) !== 0 ||
+    e - s > 24 * 3600_000
+  ) {
+    return { ok: false, code: "invalid" };
+  }
+
+  try {
+    return await db.transaction(async (tx) => {
+      const [bk] = await tx
+        .select()
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, input.bookingId))
+        .for("update")
+        .limit(1);
+      if (!bk || bk.status === "cancelled") {
+        return { ok: false, code: "not_found" };
+      }
+
+      const [room] = await tx
+        .select({
+          hourlyPrice: schema.rooms.hourlyPrice,
+          openHour: schema.branches.openHour,
+          closeHour: schema.branches.closeHour,
+        })
+        .from(schema.rooms)
+        .innerJoin(
+          schema.branches,
+          eq(schema.rooms.branchId, schema.branches.id),
+        )
+        .where(eq(schema.rooms.id, bk.roomId));
+      if (!room) return { ok: false, code: "not_found" };
+
+      // target must fit inside the branch's business hours (KST day of start)
+      const KST = 9 * 3600_000;
+      const DAY = 24 * 3600_000;
+      const kstDayUtc = Math.floor((s + KST) / DAY) * DAY - KST;
+      if (
+        s < kstDayUtc + room.openHour * 3600_000 ||
+        e > kstDayUtc + room.closeHour * 3600_000
+      ) {
+        return { ok: false, code: "invalid" };
+      }
+
+      const overlap = await tx
+        .select({ id: schema.slotBookings.id })
+        .from(schema.slotBookings)
+        .where(
+          and(
+            eq(schema.slotBookings.roomId, bk.roomId),
+            ne(schema.slotBookings.id, bk.id),
+            lt(schema.slotBookings.startAt, input.endAt),
+            gt(schema.slotBookings.endAt, input.startAt),
+            ne(schema.slotBookings.status, "cancelled"),
+          ),
+        )
+        .limit(1);
+      if (overlap.length > 0) return { ok: false, code: "conflict" };
+
+      const totalPrice =
+        bk.status === "blocked"
+          ? 0
+          : Math.round(((e - s) / 3600_000) * room.hourlyPrice);
+
+      await tx
+        .update(schema.slotBookings)
+        .set({
+          startAt: input.startAt,
+          endAt: input.endAt,
+          totalPrice,
+          updatedAt: new Date(),
+          updatedBy: input.actor ?? "admin",
+        })
+        .where(eq(schema.slotBookings.id, bk.id));
+
+      return { ok: true, bookingId: bk.id, totalPrice };
+    });
+  } catch (err) {
+    if (pgCode(err) === "23P01") return { ok: false, code: "conflict" };
+    throw err;
+  }
+}

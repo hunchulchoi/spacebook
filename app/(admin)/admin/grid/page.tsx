@@ -114,6 +114,7 @@ export default async function AdminGridPage({
           id: r.id,
           name: r.name,
           capacity: r.capacity,
+          hourlyPrice: r.hourlyPrice,
         }))}
         bookings={bookings.map((b) => ({
           id: b.id,

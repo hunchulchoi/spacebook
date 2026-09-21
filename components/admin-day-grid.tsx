@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { buildDayGrid, type GridBooking, type GridCell } from "@/lib/grid";
+import {
+  dragModeForCell,
+  clampMove,
+  clampResize,
+  overlapsAny,
+} from "@/lib/drag";
 import { AdminCreateModal } from "@/components/admin-create-modal";
+import { Toast, type ToastData } from "@/components/toast";
+import { moveBookingAction } from "@/app/(admin)/admin/grid/actions";
 import type { BookingStatus } from "@/db/schema";
 
 const STATUS_CLS: Record<GridCell["status"], string> = {
@@ -25,7 +33,12 @@ const STATUS_LABEL: Record<GridCell["status"], string> = {
 
 export interface AdminDayGridProps {
   branchId: string;
-  rooms: { id: string; name: string; capacity: number }[];
+  rooms: {
+    id: string;
+    name: string;
+    capacity: number;
+    hourlyPrice: number;
+  }[];
   bookings: (Omit<GridBooking, "start" | "end"> & {
     start: string;
     end: string;
@@ -56,6 +69,11 @@ function fmtMD(ms: number): string {
   }).format(new Date(ms));
 }
 
+interface DragState {
+  booking: GridBooking;
+  mode: "move" | "resize";
+}
+
 export function AdminDayGrid(props: AdminDayGridProps) {
   const router = useRouter();
   const {
@@ -74,6 +92,34 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     capacity: number;
     startMs: number;
   } | null>(null);
+  const [drag, setDragState] = useState<DragState | null>(null);
+  const [hoverMs, setHoverMsState] = useState<number | null>(null);
+  // pending pointer-down that hasn't moved past the drag threshold yet
+  const pendingRef = useRef<{
+    booking: GridBooking;
+    mode: "move" | "resize";
+    x: number;
+    y: number;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const dragRef = useRef<DragState | null>(null);
+  const hoverRef = useRef<number | null>(null);
+  const setDrag = (d: DragState | null) => {
+    dragRef.current = d;
+    setDragState(d);
+  };
+  const setHoverMs = (ms: number | null) => {
+    hoverRef.current = ms;
+    setHoverMsState(ms);
+  };
+  const [confirmMove, setConfirmMove] = useState<{
+    booking: GridBooking;
+    startMs: number;
+    endMs: number;
+    hourlyPrice: number;
+  } | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const [pending, startTransition] = useTransition();
 
   // live refresh — soft re-render, no full reload
   useEffect(() => {
@@ -81,44 +127,164 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     return () => clearInterval(t);
   }, [pollMs, router]);
 
+  const dayOpenMs = dayStartUtcMs + openHour * 3600_000;
+  const dayCloseMs = dayStartUtcMs + closeHour * 3600_000;
+
+  const bookingsDated = bookings.map((b) => ({
+    ...b,
+    start: new Date(b.start),
+    end: new Date(b.end),
+  }));
+
   const rows = buildDayGrid({
     rooms,
-    bookings: bookings.map((b) => ({
-      ...b,
-      start: new Date(b.start),
-      end: new Date(b.end),
-    })),
+    bookings: bookingsDated,
     openHour,
     closeHour,
     dayStartUtcMs,
     stepMin: 30,
   });
 
-  // 30-min column boundaries
-  const colStarts: number[] = [];
-  for (
-    let t = dayStartUtcMs + openHour * 3600_000;
-    t < dayStartUtcMs + closeHour * 3600_000;
-    t += 1800_000
-  ) {
-    colStarts.push(t);
+  const bookingIntervals = bookingsDated.map((b) => ({
+    id: b.id,
+    roomId: b.roomId,
+    status: b.status,
+    startMs: b.start.getTime(),
+    endMs: b.end.getTime(),
+  }));
+
+  // latest render data for the window-level pointer handlers
+  const ctxRef = useRef({ rooms, bookingsDated, dayOpenMs, dayCloseMs });
+  ctxRef.current = { rooms, bookingsDated, dayOpenMs, dayCloseMs };
+
+  /** ghost-preview [startMs, endMs] clamped to business hours, or null */
+  function previewFor(d: DragState, hovMs: number | null): [number, number] | null {
+    if (hovMs === null) return null;
+    const b = d.booking;
+    if (d.mode === "move") {
+      return clampMove(
+        hovMs,
+        b.end.getTime() - b.start.getTime(),
+        dayOpenMs,
+        dayCloseMs,
+      );
+    }
+    return clampResize(b.start.getTime(), hovMs, dayCloseMs);
   }
 
-  // esc closes any open overlay
+  // pointer lifecycle: threshold → drag, pointerup → confirm, cancel → reset
   useEffect(() => {
-    if (!selected && !createAt) return;
+    const THRESH = 6;
+    const move = (e: PointerEvent) => {
+      const p = pendingRef.current;
+      if (p && !dragRef.current) {
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > THRESH) {
+          setSelected(null);
+          setCreateAt(null);
+          setDrag({ booking: p.booking, mode: p.mode });
+        }
+      }
+    };
+    const finishDrag = () => {
+      const d = dragRef.current;
+      pendingRef.current = null;
+      setDrag(null);
+      const hov = hoverRef.current;
+      setHoverMs(null);
+      if (!d || hov === null) return;
+      suppressClickRef.current = true;
+      const { dayOpenMs: open, dayCloseMs: close } = ctxRef.current;
+      const b = d.booking;
+      const p =
+        d.mode === "move"
+          ? clampMove(hov, b.end.getTime() - b.start.getTime(), open, close)
+          : clampResize(b.start.getTime(), hov, close);
+      if (!p) return;
+      if (p[0] === b.start.getTime() && p[1] === b.end.getTime()) return;
+      // friendly pre-check; server still validates in a transaction
+      if (
+        overlapsAny(p[0], p[1], b, ctxRef.current.bookingsDated.map((x) => ({
+          id: x.id,
+          roomId: x.roomId,
+          status: x.status,
+          startMs: x.start.getTime(),
+          endMs: x.end.getTime(),
+        })))
+      ) {
+        setToast({
+          kind: "error",
+          message: "해당 시간에 다른 예약이 있어 변경할 수 없습니다",
+        });
+        return;
+      }
+      const room = ctxRef.current.rooms.find((r) => r.id === b.roomId);
+      setConfirmMove({
+        booking: b,
+        startMs: p[0],
+        endMs: p[1],
+        hourlyPrice: room?.hourlyPrice ?? 0,
+      });
+    };
+    const up = () => {
+      if (dragRef.current) finishDrag();
+      else {
+        pendingRef.current = null; // plain click → let onClick fire
+        setHoverMs(null);
+      }
+    };
+    const cancel = () => {
+      pendingRef.current = null;
+      setDrag(null);
+      setHoverMs(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+    };
+  }, []);
+
+  // esc closes any open overlay / cancels drag
+  useEffect(() => {
+    if (!selected && !createAt && !confirmMove && !drag) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelected(null);
         setCreateAt(null);
+        setConfirmMove(null);
+        setDrag(null);
+        setHoverMs(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, createAt]);
+  }, [selected, createAt, confirmMove, drag]);
+
+  const pv = drag ? previewFor(drag, hoverMs) : null;
+  const pvConflict =
+    !!pv &&
+    !!drag &&
+    overlapsAny(pv[0], pv[1], drag.booking, bookingIntervals);
+
+  function cellInPreview(row: { roomId: string }, cell: GridCell): boolean {
+    return (
+      !!pv &&
+      row.roomId === drag!.booking.roomId &&
+      cell.startMs < pv[1] &&
+      cell.endMs > pv[0]
+    );
+  }
+
+  const colStarts: number[] = [];
+  for (let t = dayOpenMs; t < dayCloseMs; t += 1800_000) colStarts.push(t);
 
   return (
-    <div>
+    <div className={drag ? "select-none" : undefined}>
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
         <div className="flex items-center gap-2">
@@ -151,10 +317,18 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             {STATUS_LABEL[s]}
           </span>
         ))}
+        <span className="text-muted">드래그: 이동 · 끝 셀 드래그: 리사이즈</span>
       </div>
 
       <div className="overflow-x-auto rounded-card border border-border bg-surface">
-        <table role="grid" aria-label="룸별 시간 가용 현황" className="w-full min-w-[720px] border-collapse">
+        <table
+          role="grid"
+          aria-label="룸별 시간 가용 현황"
+          onPointerLeave={() => {
+            if (dragRef.current) setHoverMs(null);
+          }}
+          className="w-full min-w-[1080px] border-collapse"
+        >
           <thead>
             <tr>
               <th className="sticky left-0 bg-surface p-2 text-left text-[12px] font-medium text-muted">
@@ -163,7 +337,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
               {colStarts.map((t) => (
                 <th
                   key={t}
-                  className="border-l border-border p-1 text-center text-[11px] font-normal text-muted"
+                  className="border-l border-border p-1 text-center text-[10px] font-normal text-muted"
                 >
                   {fmtHM(t)}
                 </th>
@@ -182,39 +356,80 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                     최대 {row.capacity}명
                   </span>
                 </th>
-                {row.cells.map((cell) => (
-                  <td
-                    key={cell.startMs}
-                    role="gridcell"
-                    className="border-l border-border p-0.5"
-                  >
-                    <button
-                      type="button"
-                      aria-label={`${row.roomName} ${fmtHM(cell.startMs)} ${STATUS_LABEL[cell.status]}`}
-                      onClick={() => {
-                        if (cell.booking) {
-                          setCreateAt(null);
-                          setSelected(cell.booking);
-                        } else {
-                          setSelected(null);
-                          setCreateAt({
-                            roomId: row.roomId,
-                            roomName: row.roomName,
-                            capacity: row.capacity,
-                            startMs: cell.startMs,
-                          });
-                        }
-                      }}
-                      className={`h-10 w-full rounded-sm border text-[10px] transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 ${STATUS_CLS[cell.status]}`}
+                {row.cells.map((cell) => {
+                  const ghost = cellInPreview(row, cell);
+                  return (
+                    <td
+                      key={cell.startMs}
+                      role="gridcell"
+                      className="border-l border-border p-0.5"
                     >
-                      {cell.booking
-                        ? cell.status === "blocked"
-                          ? "차단"
-                          : `${cell.booking.partySize}명`
-                        : ""}
-                    </button>
-                  </td>
-                ))}
+                      <button
+                        type="button"
+                        aria-label={`${row.roomName} ${fmtHM(cell.startMs)} ${STATUS_LABEL[cell.status]}`}
+                        onPointerDown={(e) => {
+                          if (!cell.booking) return;
+                          if (e.pointerType === "mouse" && e.button !== 0)
+                            return;
+                          // actual drag starts after the move threshold —
+                          // a plain tap stays a click and opens the drawer
+                          pendingRef.current = {
+                            booking: cell.booking,
+                            mode: dragModeForCell(
+                              { startMs: cell.startMs, endMs: cell.endMs },
+                              {
+                                startMs: cell.booking.start.getTime(),
+                                endMs: cell.booking.end.getTime(),
+                              },
+                            ),
+                            x: e.clientX,
+                            y: e.clientY,
+                          };
+                          setHoverMs(cell.startMs);
+                        }}
+                        onPointerEnter={() => {
+                          if (
+                            dragRef.current &&
+                            dragRef.current.booking.roomId === row.roomId
+                          ) {
+                            setHoverMs(cell.startMs);
+                          }
+                        }}
+                        onClick={() => {
+                          if (suppressClickRef.current) {
+                            suppressClickRef.current = false;
+                            return;
+                          }
+                          if (cell.booking) {
+                            setCreateAt(null);
+                            setSelected(cell.booking);
+                          } else {
+                            setSelected(null);
+                            setCreateAt({
+                              roomId: row.roomId,
+                              roomName: row.roomName,
+                              capacity: row.capacity,
+                              startMs: cell.startMs,
+                            });
+                          }
+                        }}
+                        className={`h-10 w-full rounded-sm border text-[10px] transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 ${STATUS_CLS[cell.status]} ${
+                          ghost
+                            ? pvConflict
+                              ? "ring-2 ring-inset ring-slot-conflict-border bg-slot-conflict-bg"
+                              : "ring-2 ring-inset ring-accent"
+                            : ""
+                        } ${cell.booking ? "cursor-grab active:cursor-grabbing" : ""}`}
+                      >
+                        {cell.booking
+                          ? cell.status === "blocked"
+                            ? "차단"
+                            : `${cell.booking.partySize}명`
+                          : ""}
+                      </button>
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -234,58 +449,61 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             aria-label="예약 상세"
             className="fixed inset-y-0 right-0 z-40 w-full max-w-sm border-l border-border bg-surface p-5 shadow-modal"
           >
-          <h2 className="text-[17px] font-semibold text-ink">예약 상세</h2>
-          <dl className="mt-4 space-y-2 text-[14px]">
-            <div className="flex justify-between">
-              <dt className="text-muted">상태</dt>
-              <dd className="font-medium text-ink">
-                {STATUS_LABEL[selected.status]}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted">시간</dt>
-              <dd className="font-medium text-ink">
-                {fmtMD(selected.start.getTime())}{" "}
-                {fmtHM(selected.start.getTime())}–
-                {fmtMD(selected.start.getTime()) ===
-                fmtMD(selected.end.getTime())
-                  ? ""
-                  : `${fmtMD(selected.end.getTime())} `}
-                {fmtHM(selected.end.getTime())}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted">인원</dt>
-              <dd className="font-medium text-ink">{selected.partySize}명</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted">금액</dt>
-              <dd className="font-medium text-ink">
-                {selected.totalPrice.toLocaleString("ko-KR")}원
-              </dd>
-            </div>
-            {selected.customerName && (
+            <h2 className="text-[17px] font-semibold text-ink">예약 상세</h2>
+            <dl className="mt-4 space-y-2 text-[14px]">
               <div className="flex justify-between">
-                <dt className="text-muted">예약자</dt>
+                <dt className="text-muted">상태</dt>
                 <dd className="font-medium text-ink">
-                  {selected.customerName}
+                  {STATUS_LABEL[selected.status]}
                 </dd>
               </div>
-            )}
-            <div className="flex justify-between">
-              <dt className="text-muted">예약 ID</dt>
-              <dd className="font-mono text-[12px] text-muted">
-                {selected.id.slice(0, 8)}
-              </dd>
-            </div>
-          </dl>
-          <button
-            type="button"
-            onClick={() => setSelected(null)}
-            className="mt-6 w-full rounded-control border border-border py-2.5 text-[14px] text-ink"
-          >
-            닫기
-          </button>
+              <div className="flex justify-between">
+                <dt className="text-muted">시간</dt>
+                <dd className="font-medium text-ink">
+                  {fmtMD(selected.start.getTime())}{" "}
+                  {fmtHM(selected.start.getTime())}–
+                  {fmtMD(selected.start.getTime()) ===
+                  fmtMD(selected.end.getTime())
+                    ? ""
+                    : `${fmtMD(selected.end.getTime())} `}
+                  {fmtHM(selected.end.getTime())}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">인원</dt>
+                <dd className="font-medium text-ink">{selected.partySize}명</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">금액</dt>
+                <dd className="font-medium text-ink">
+                  {selected.totalPrice.toLocaleString("ko-KR")}원
+                </dd>
+              </div>
+              {selected.customerName && (
+                <div className="flex justify-between">
+                  <dt className="text-muted">예약자</dt>
+                  <dd className="font-medium text-ink">
+                    {selected.customerName}
+                  </dd>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <dt className="text-muted">예약 ID</dt>
+                <dd className="font-mono text-[12px] text-muted">
+                  {selected.id.slice(0, 8)}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-4 text-[12px] text-muted">
+              그리드에서 셀을 드래그하면 이동, 마지막 셀을 드래그하면 리사이즈됩니다
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelected(null)}
+              className="mt-4 w-full rounded-control border border-border py-2.5 text-[14px] text-ink"
+            >
+              닫기
+            </button>
           </aside>
         </>
       )}
@@ -298,13 +516,104 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             className="fixed inset-0 z-30 bg-ink/30"
           />
           <AdminCreateModal
-          roomId={createAt.roomId}
-          roomName={createAt.roomName}
-          startMs={createAt.startMs}
-          dayEndMs={dayStartUtcMs + closeHour * 3600_000}
-          capacity={createAt.capacity}
+            roomId={createAt.roomId}
+            roomName={createAt.roomName}
+            startMs={createAt.startMs}
+            dayEndMs={dayCloseMs}
+            capacity={createAt.capacity}
             onClose={() => setCreateAt(null)}
           />
+        </>
+      )}
+
+      {confirmMove && (
+        <>
+          <div
+            aria-hidden
+            onClick={() => setConfirmMove(null)}
+            className="fixed inset-0 z-30 bg-ink/30"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="예약 변경 확인"
+            className="fixed inset-x-4 top-28 z-40 mx-auto max-w-sm rounded-card border border-border bg-surface p-5 shadow-modal"
+          >
+            <h2 className="text-[17px] font-semibold text-ink">
+              예약 시간 변경
+            </h2>
+            <dl className="mt-4 space-y-2 text-[14px]">
+              <div className="flex justify-between">
+                <dt className="text-muted">기존</dt>
+                <dd className="font-medium text-ink">
+                  {fmtHM(confirmMove.booking.start.getTime())}–
+                  {fmtHM(confirmMove.booking.end.getTime())}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">변경</dt>
+                <dd className="font-medium text-accent">
+                  {fmtMD(confirmMove.startMs) !==
+                  fmtMD(confirmMove.booking.start.getTime())
+                    ? `${fmtMD(confirmMove.startMs)} `
+                    : ""}
+                  {fmtHM(confirmMove.startMs)}–{fmtHM(confirmMove.endMs)}
+                </dd>
+              </div>
+              {confirmMove.booking.status !== "blocked" && (
+                <div className="flex justify-between border-t border-border pt-2">
+                  <dt className="text-muted">변경 금액</dt>
+                  <dd className="text-[15px] font-semibold text-ink">
+                    {(() => {
+                      const next = Math.round(
+                        ((confirmMove.endMs - confirmMove.startMs) /
+                          3600_000) *
+                          confirmMove.hourlyPrice,
+                      );
+                      const delta = next - confirmMove.booking.totalPrice;
+                      return `${next.toLocaleString("ko-KR")}원${
+                        delta === 0
+                          ? ""
+                          : ` (${delta > 0 ? "+" : ""}${delta.toLocaleString("ko-KR")}원)`
+                      }`;
+                    })()}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmMove(null)}
+                className="flex-1 rounded-control border border-border py-2.5 text-[14px] text-ink"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  startTransition(async () => {
+                    const res = await moveBookingAction({
+                      bookingId: confirmMove.booking.id,
+                      startAt: new Date(confirmMove.startMs).toISOString(),
+                      endAt: new Date(confirmMove.endMs).toISOString(),
+                    });
+                    if (res.ok) {
+                      setConfirmMove(null);
+                      router.refresh();
+                    } else {
+                      setConfirmMove(null);
+                      setToast({ kind: "error", message: res.message });
+                    }
+                  })
+                }
+                className="flex-1 rounded-control bg-accent py-2.5 text-[14px] font-medium text-surface disabled:opacity-40"
+              >
+                {pending ? "변경 중…" : "변경 확정"}
+              </button>
+            </div>
+          </div>
         </>
       )}
     </div>
