@@ -1,0 +1,187 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { createDb } from "@/db";
+import { fetchBookingRows, formatKst } from "@/lib/admin-bookings";
+import { parseLedgerCsv, reconcile } from "@/lib/migration-report";
+
+export const dynamic = "force-dynamic";
+
+const FIXTURE = path.join(process.cwd(), "fixtures", "legacy-ledger.csv");
+
+const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+
+export default async function AdminMigrationPage() {
+  const text = await readFile(FIXTURE, "utf-8").catch(() => "");
+  const { rows: legacy, errors } = parseLedgerCsv(text);
+
+  // Compare only real customer bookings — cancelled/blocked rows are
+  // not part of the migrated ledger.
+  const current = (await fetchBookingRows(createDb(), {})).filter(
+    (b) => b.status === "confirmed" || b.status === "in_use",
+  );
+
+  const r = reconcile(legacy, current);
+  const pct = Math.round(r.matchRate * 100);
+
+  const card = (label: string, value: string, accent = false) => (
+    <div
+      key={label}
+      className="rounded-card border border-border bg-surface p-4 shadow-card"
+    >
+      <p className="text-[12px] font-medium text-muted">{label}</p>
+      <p
+        className={`mt-1 text-[22px] font-semibold ${accent ? "text-accent" : "text-ink"}`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="mb-4">
+        <h1 className="text-[22px] font-semibold text-ink">
+          레거시 데이터 대사 (PoC)
+        </h1>
+        <p className="mt-1 text-[13px] text-muted">
+          fixtures/legacy-ledger.csv ↔ 신규 DB 예약을 (지점·룸·시작·종료·금액)
+          키로 대사합니다
+        </p>
+      </div>
+
+      {errors.length > 0 && (
+        <div className="mb-4 rounded-card border border-slot-conflict-border bg-slot-conflict-bg p-4">
+          <p className="text-[13px] font-medium text-slot-conflict-ink">
+            원장 파일에서 {errors.length}개 행을 읽지 못했습니다
+          </p>
+          <ul className="mt-1 list-inside list-disc text-[12px] text-slot-conflict-ink">
+            {errors.slice(0, 10).map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {card("레거시 원장", `${r.legacyCount}건`)}
+        {card("신규 DB", `${r.newCount}건`)}
+        {card("일치", `${r.matched}건`, true)}
+        {card("일치율", `${pct}%`, pct === 100)}
+      </div>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {card("레거시 금액 합계", won(r.legacyAmount))}
+        {card("신규 금액 합계", won(r.newAmount))}
+        {card(
+          "금액 차이",
+          won(r.amountDiff),
+          false,
+        )}
+      </div>
+
+      <h2 className="mb-2 text-[16px] font-medium text-ink">지점별 대사</h2>
+      <div className="mb-6 overflow-x-auto rounded-card border border-border bg-surface shadow-card">
+        <table className="w-full border-collapse">
+          <caption className="sr-only">지점별 대사 결과</caption>
+          <thead>
+            <tr className="border-b border-border">
+              {["지점", "레거시 건수", "신규 건수", "레거시 금액", "신규 금액", "결과"].map(
+                (h) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2 text-left text-[12px] font-medium text-muted"
+                  >
+                    {h}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {r.byBranch.map((b) => (
+              <tr
+                key={b.branch}
+                className="border-b border-border last:border-0"
+              >
+                <td className="px-3 py-2.5 text-[13px] text-ink">{b.branch}</td>
+                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                  {b.legacyCount}
+                </td>
+                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                  {b.newCount}
+                </td>
+                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                  {won(b.legacyAmount)}
+                </td>
+                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                  {won(b.newAmount)}
+                </td>
+                <td className="px-3 py-2.5">
+                  <span
+                    className={`inline-block rounded-chip border px-2 py-0.5 text-[12px] font-medium ${
+                      b.status === "match"
+                        ? "border-slot-available-border bg-slot-available-bg text-slot-available-ink"
+                        : "border-slot-conflict-border bg-slot-conflict-bg text-slot-conflict-ink"
+                    }`}
+                  >
+                    {b.status === "match" ? "일치" : "불일치"}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section>
+          <h2 className="mb-2 text-[16px] font-medium text-ink">
+            신규 DB에 없는 원장 행 ({r.missingInNew.length})
+          </h2>
+          <div className="rounded-card border border-border bg-surface p-3 shadow-card">
+            {r.missingInNew.length === 0 && (
+              <p className="py-4 text-center text-[13px] text-muted">
+                누락 없음
+              </p>
+            )}
+            <ul className="divide-y divide-border">
+              {r.missingInNew.slice(0, 50).map((l) => (
+                <li key={l.legacyId} className="py-2 text-[13px] text-ink">
+                  <span className="font-mono text-[12px] text-muted">
+                    {l.legacyId}
+                  </span>{" "}
+                  {l.branch} · {l.room} · {formatKst(l.start)} ~{" "}
+                  {formatKst(l.end).slice(11)} · {l.guest} · {won(l.amount)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+        <section>
+          <h2 className="mb-2 text-[16px] font-medium text-ink">
+            원장에 없는 신규 예약 ({r.extraInNew.length})
+          </h2>
+          <div className="rounded-card border border-border bg-surface p-3 shadow-card">
+            {r.extraInNew.length === 0 && (
+              <p className="py-4 text-center text-[13px] text-muted">
+                초과 없음
+              </p>
+            )}
+            <ul className="divide-y divide-border">
+              {r.extraInNew.slice(0, 50).map((b) => (
+                <li key={b.id} className="py-2 text-[13px] text-ink">
+                  <span className="font-mono text-[12px] text-muted">
+                    {b.id.slice(0, 8)}
+                  </span>{" "}
+                  {b.branchName} · {b.roomName} · {formatKst(b.startAt)} ~{" "}
+                  {formatKst(b.endAt).slice(11)} · {b.guestName ?? "—"} ·{" "}
+                  {won(b.totalPrice)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
