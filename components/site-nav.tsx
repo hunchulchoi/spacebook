@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { NavItem } from "@/lib/nav";
+import { BrandLogo } from "./brand-logo";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
@@ -48,9 +49,10 @@ export function SiteNav({
         >
           <Link
             href={items[0]?.href ?? "/"}
-            className={`rounded-chip text-[17px] font-semibold text-ink ${FOCUS}`}
+            aria-label={`${brand} 홈`}
+            className={`rounded-chip -ml-1 p-1 transition-opacity hover:opacity-80 ${FOCUS}`}
           >
-            {brand}
+            <BrandLogo brand={brand} />
           </Link>
           <nav aria-label="주 메뉴" className="hidden gap-1 sm:flex">
             {items.map((item) => {

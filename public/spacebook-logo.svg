@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 40" role="img" aria-labelledby="title">
+  <title id="title">Spacebook</title>
+  <rect x="2" y="2" width="36" height="36" rx="10" fill="#0F766E"/>
+  <path d="M10.72 14.06A2.53 2.53 0 0 1 13.25 11.5h5.34c.78 0 1.41.63 1.41 1.41V29.5c-1.51-1.69-3.46-2.53-5.91-2.53h-3.37V14.06Z" fill="#FFFFFF"/>
+  <path d="M29.28 14.06a2.53 2.53 0 0 0-2.53-2.56h-3.94c-.78 0-1.41.63-1.41 1.41V29.5c1.36-1.52 3.09-2.35 5.2-2.51l2.68-.02V14.06Z" fill="#FFFFFF" fill-opacity=".82"/>
+  <path d="M20 13.75V29.5" stroke="#0F766E" stroke-width="1.7" stroke-linecap="round"/>
+  <text x="48" y="27" fill="#1C1917" font-family="Pretendard Variable, Pretendard, Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="-.5">Spacebook</text>
+</svg>

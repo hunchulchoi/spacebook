@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { SiteNav, activeHref } from "@/components/site-nav";
+import { BrandLogo } from "@/components/brand-logo";
 import { CUSTOMER_NAV, ADMIN_NAV } from "@/lib/nav";
 
 /** All <a> tags carrying aria-current="page" must point at `href`. */
@@ -13,6 +14,28 @@ function currentHrefs(html: string): string[] {
 }
 
 describe("SiteNav", () => {
+  it("renders the Spacebook symbol and wordmark as the home link", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
+    );
+    expect(html).toContain('aria-label="Spacebook 홈"');
+    expect(html).toContain('data-brand-symbol="spacebook"');
+    expect(html).toContain("Spacebook");
+  });
+
+  it("keeps the admin descriptor beside the shared brand", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, {
+        items: ADMIN_NAV,
+        activePath: "/admin/grid",
+        brand: "Spacebook Admin",
+      }),
+    );
+    expect(html).toContain("Spacebook");
+    expect(html).toContain("Admin");
+    expect(html).toContain('data-brand-symbol="spacebook"');
+  });
+
   it("renders all customer nav items as links", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
@@ -68,6 +91,15 @@ describe("SiteNav", () => {
       /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
     );
     expect(html).not.toContain("text-white");
+  });
+});
+
+describe("BrandLogo", () => {
+  it("uses the accent token and hides decorative vector geometry", () => {
+    const html = renderToStaticMarkup(createElement(BrandLogo));
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain("text-accent");
+    expect(html).toContain('viewBox="0 0 32 32"');
   });
 });
 
