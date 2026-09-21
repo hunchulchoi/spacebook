@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   buildSlots,
   selectionFromChips,
@@ -345,13 +346,25 @@ export function BookingStep({
               {price.toLocaleString("ko-KR")}원
             </p>
           </div>
-          <button
-            type="button"
-            disabled={!selection}
-            className="h-12 shrink-0 rounded-control bg-accent px-6 text-[15px] font-medium text-surface transition-colors hover:bg-accent-hover disabled:opacity-40"
+          <Link
+            href={
+              selection
+                ? `/book/${roomId}/checkout?start=${encodeURIComponent(
+                    selection.start.toISOString(),
+                  )}&end=${encodeURIComponent(
+                    selection.end.toISOString(),
+                  )}&party=${party}`
+                : "#"
+            }
+            aria-disabled={!selection}
+            className={`flex h-12 shrink-0 items-center rounded-control px-6 text-[15px] font-medium transition-colors ${
+              selection
+                ? "bg-accent text-surface hover:bg-accent-hover"
+                : "pointer-events-none bg-accent opacity-40"
+            }`}
           >
             다음
-          </button>
+          </Link>
         </div>
       </div>
     </div>

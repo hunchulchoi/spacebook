@@ -1,0 +1,44 @@
+import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CheckoutForm } from "@/components/checkout-form";
+
+const props = {
+  roomId: "00000000-0000-4000-8000-000000000001",
+  roomName: "테스트룸",
+  startAt: "2030-06-01T01:00:00.000Z", // 10:00 KST
+  endAt: "2030-06-01T03:00:00.000Z", // 12:00 KST
+  partySize: 3,
+  totalPrice: 30000,
+};
+
+const html = renderToStaticMarkup(createElement(CheckoutForm, props));
+
+describe("CheckoutForm", () => {
+  it("renders name + phone fields", () => {
+    expect(html).toContain('id="checkout-name"');
+    expect(html).toContain('id="checkout-phone"');
+    expect(html).toContain('type="tel"');
+  });
+
+  it("shows summary: time range, party, price", () => {
+    expect(html).toContain("10:00–12:00");
+    expect(html).toContain("3명");
+    expect(html).toContain("30,000원");
+  });
+
+  it("pay CTA shows ₩ amount", () => {
+    expect(html).toContain("₩30,000 결제하기");
+  });
+
+  it("no native dialogs / no multi-datetime inputs", () => {
+    expect(html).not.toContain("alert(");
+    expect(html).not.toContain('type="datetime-local"');
+  });
+
+  it("no raw palette classes", () => {
+    expect(html).not.toMatch(
+      /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
+    );
+  });
+});

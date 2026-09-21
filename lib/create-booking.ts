@@ -1,0 +1,127 @@
+import { eq } from "drizzle-orm";
+import { schema, type Db } from "@/db";
+import {
+  validateCheckout,
+  normalizePhone,
+  type CheckoutInput,
+  type CheckoutErrors,
+} from "@/lib/checkout";
+
+export type CreateBookingResult =
+  | { ok: true; bookingId: string }
+  | { ok: false; code: "conflict" }
+  | { ok: false; code: "invalid"; errors: CheckoutErrors }
+  | { ok: false; code: "error"; message: string };
+
+function pgCode(e: unknown): string | undefined {
+  const err = e as { code?: string; cause?: { code?: string } };
+  // drizzle wraps driver errors — the PostgresError lives on .cause
+  return err?.code ?? err?.cause?.code;
+}
+
+/**
+ * Mock-pay checkout: validates input, reuses/creates the customer by phone,
+ * then inserts a confirmed booking inside one transaction.
+ * - Overlap → { code: "conflict" } (caller shows toast, stays on step)
+ * - Duplicate idempotencyKey → returns the existing booking (idempotent)
+ */
+export async function createBooking(
+  db: Db,
+  input: CheckoutInput,
+): Promise<CreateBookingResult> {
+  const errors = validateCheckout(input);
+  if (errors) return { ok: false, code: "invalid", errors };
+
+  const room = await db
+    .select({
+      id: schema.rooms.id,
+      branchId: schema.rooms.branchId,
+      capacity: schema.rooms.capacity,
+      hourlyPrice: schema.rooms.hourlyPrice,
+    })
+    .from(schema.rooms)
+    .where(eq(schema.rooms.id, input.roomId))
+    .limit(1);
+  if (room.length === 0) {
+    return {
+      ok: false,
+      code: "invalid",
+      errors: { time: "존재하지 않는 룸입니다" },
+    };
+  }
+  const { branchId, capacity, hourlyPrice } = room[0];
+  if (input.partySize > capacity) {
+    return {
+      ok: false,
+      code: "invalid",
+      errors: { party: `최대 ${capacity}명까지 가능합니다` },
+    };
+  }
+
+  const start = new Date(input.startAt);
+  const end = new Date(input.endAt);
+  const hours = (end.getTime() - start.getTime()) / 3600_000;
+  const totalPrice = Math.round(hours * hourlyPrice);
+  const phone = normalizePhone(input.phone);
+  const name = input.name.trim();
+
+  try {
+    return await db.transaction(async (tx) => {
+      // reuse customer by normalized phone
+      const existing = await tx
+        .select({ id: schema.customers.id })
+        .from(schema.customers)
+        .where(eq(schema.customers.phone, phone))
+        .limit(1);
+      const customerId =
+        existing[0]?.id ??
+        (
+          await tx
+            .insert(schema.customers)
+            .values({ name, phone })
+            .returning({ id: schema.customers.id })
+        )[0].id;
+
+      // idempotent replay: same key returns the original booking
+      const replay = await tx
+        .select({ id: schema.slotBookings.id })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+      if (replay[0]) return { ok: true, bookingId: replay[0].id };
+
+      const inserted = await tx
+        .insert(schema.slotBookings)
+        .values({
+          branchId,
+          roomId: input.roomId,
+          customerId,
+          startAt: start,
+          endAt: end,
+          partySize: input.partySize,
+          status: "confirmed",
+          totalPrice,
+          idempotencyKey: input.idempotencyKey,
+        })
+        .returning({ id: schema.slotBookings.id });
+      return { ok: true, bookingId: inserted[0].id };
+    });
+  } catch (e) {
+    const code = pgCode(e);
+    if (code === "23P01") return { ok: false, code: "conflict" };
+    if (code === "23505") {
+      // raced double-submit — fetch the winner
+      const winner = await db
+        .select({ id: schema.slotBookings.id })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+      if (winner[0]) return { ok: true, bookingId: winner[0].id };
+    }
+    return {
+      ok: false,
+      code: "error",
+      message: "예약 처리 중 오류가 발생했습니다",
+    };
+  }
+}

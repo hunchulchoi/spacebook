@@ -90,6 +90,8 @@ export const slotBookings = pgTable(
     partySize: integer("party_size").notNull().default(1),
     status: text("status").notNull().default("confirmed"),
     totalPrice: integer("total_price").notNull().default(0),
+    /** client-generated key — double-submit returns the existing row */
+    idempotencyKey: text("idempotency_key"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
