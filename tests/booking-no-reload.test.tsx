@@ -126,6 +126,136 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
     expect(screen.getAllByText(/09:00–11:00/).length).toBeGreaterThan(0);
   });
 
+  it("drag commit pushes once — real history.back() restores the prior pick", async () => {
+    mount();
+    fireEvent.click(chip("09:00")); // pushed: 09:00–11:00
+
+    // drag 13:00 → 15:00: elementFromPoint is stubbed (jsdom returns null)
+    const origEFP = document.elementFromPoint;
+    fireEvent.pointerDown(chip("13:00"));
+    document.elementFromPoint = () => chip("15:00");
+    fireEvent.pointerMove(window, { clientX: 5, clientY: 5 });
+    document.elementFromPoint = origEFP;
+    fireEvent.pointerUp(window); // commit: 13:00–15:30, pushed
+    expect(chip("13:00").getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => {
+      history.back();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // back must land on the pre-drag committed entry, not a drag frame
+    for (const t of ["09:00", "09:30", "10:00", "10:30"]) {
+      expect(chip(t).getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(chip("13:00").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("restored/shared URLs still enforce the 2h minimum", () => {
+    // 30-min doctored selection boxed in by bookings on both sides
+    // (12:00–13:00 and 16:00–18:00) → cannot expand → blocked inline
+    history.replaceState(
+      null,
+      "",
+      `/book/r1?room=r1&mode=hourly&day=0&party=4&start=${encodeURIComponent(iso(15))}&end=${encodeURIComponent(iso(15.5))}`,
+    );
+    mount(
+      createElement(BookingStep, {
+        ...props,
+        bookings: [
+          ...props.bookings,
+          { start: iso(14), end: iso(15), status: "confirmed" },
+          { start: iso(16), end: iso(18), status: "confirmed" },
+        ],
+      }),
+    );
+    expect(
+      screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(
+      screen.getAllByText(/최소 2시간|다시 선택/).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("shared link hydrates the selection on mount and keeps the URL", () => {
+    history.replaceState(
+      null,
+      "",
+      `/book/r1?room=r1&mode=hourly&day=0&party=3&start=${encodeURIComponent(iso(14))}&end=${encodeURIComponent(iso(16))}`,
+    );
+    mount();
+    for (const t of ["14:00", "14:30", "15:00", "15:30"]) {
+      expect(chip(t).getAttribute("aria-pressed")).toBe("true");
+    }
+    // the pre-hydration URL write must not have wiped the shared params
+    expect(location.search).toContain("start=");
+    expect(location.search).toContain("end=");
+    expect(screen.getByText("3명")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled"),
+    ).toBe("false");
+  });
+
+  it("package mode restores through back/forward", async () => {
+    // no bookings — both packages selectable
+    mount(createElement(BookingStep, { ...props, bookings: [] }));
+    fireEvent.click(screen.getByRole("button", { name: /Day 패키지/ }));
+    expect(
+      screen.getByRole("button", { name: /Day 패키지/ }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+    expect(location.search).toContain("mode=day");
+
+    await act(async () => {
+      history.back();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(
+      screen.getByRole("button", { name: "시간제" }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+  });
+
+  it("focus refresh is deduped while in flight", async () => {
+    let resolveFetch!: (r: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((res) => {
+          resolveFetch = res;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveFetch(
+        new Response(
+          JSON.stringify({
+            serverNow: new Date(d0).toISOString(),
+            dayStarts: [d0, d1],
+            bookings: [],
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+  });
+
+  it("background refresh failure stays silent — no toast", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    mount();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("popstate with an un-restorable selection shows inline recovery guidance", () => {
     mount();
     act(() => {

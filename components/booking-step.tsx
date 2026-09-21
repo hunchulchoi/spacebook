@@ -160,13 +160,22 @@ export function BookingStep({
   /** "push" marks a committed change (one history entry per user action);
    *  "replace" covers in-progress drags and party tweaks. */
   const navIntent = useRef<"push" | "replace">("replace");
-  /** ignores out-of-order availability responses */
-  const refreshSeq = useRef(0);
+  /** bumped on every commit so the URL effect runs even when the
+   *  resulting selection equals the last in-place update (drag end) */
+  const [commitSeq, setCommitSeq] = useState(0);
+  /** true once the first applyUrlState has run — until then the URL-sync
+   *  effect must not write, or a shared ?start&end link gets wiped by
+   *  pre-hydration state (and lost entirely under StrictMode replay) */
+  const [hydrated, setHydrated] = useState(false);
+  /** live two-day window — replaced when the server clock rolls over */
+  const [days, setDays] = useState<[number, number]>(dayStartsUtcMs);
+  /** suppresses overlapping refreshes (focus + visibilitychange co-fire) */
+  const inFlight = useRef(false);
   // spec default: 기준 4인 counter (clamped to capacity)
   const [party, setParty] = useState(() => Math.min(4, capacity));
   const now = nowMs ?? serverNowMs ?? Date.now();
 
-  const dayStart = dayStartsUtcMs[dayIdx];
+  const dayStart = days[dayIdx];
   // live bookings hold the room for bufferMinutes after checkout, and
   // symmetrically require bufferMinutes of clearance BEFORE them —
   // a chip inside [start-buf, start) can never be part of a valid
@@ -237,9 +246,12 @@ export function BookingStep({
    */
   function applyUrlState() {
     const v = readInitFromUrl();
+    setHydrated(true);
     setMode(v.mode);
     setDayIdx(v.dayIdx);
-    if (v.party !== null) setParty(Math.min(v.party, capacity));
+    setParty(
+      v.party !== null ? Math.min(v.party, capacity) : Math.min(4, capacity),
+    );
     setTooShort(false);
     setNote(null);
     if (v.mode !== "hourly" || !v.start || !v.end) {
@@ -248,7 +260,7 @@ export function BookingStep({
     }
     const startMs = Date.parse(v.start);
     const endMs = Date.parse(v.end);
-    const dayStartMs = dayStartsUtcMs[v.dayIdx] ?? dayStartsUtcMs[0];
+    const dayStartMs = days[v.dayIdx] ?? days[0];
     const target = buildSlots({
       openHour,
       closeHour,
@@ -270,9 +282,15 @@ export function BookingStep({
       target[idx[idx.length - 1]].end.getTime() === endMs &&
       idx.every((x, k) => k === 0 || x === idx[k - 1] + 1) &&
       idx.every((i) => !target[i].taken);
-    setPicked(valid ? idx : []);
     if (!valid) {
+      setPicked([]);
       setNote("이전 선택을 복원할 수 없습니다 — 시간을 다시 선택해 주세요");
+    } else {
+      // reuse the commit path: enforces the 2h minimum on restored and
+      // shared/doctored URLs, with the same inline guidance
+      commitPick(idx, target);
+      // popstate/mount must canonicalize the current entry, not push
+      navIntent.current = "replace";
     }
   }
 
@@ -294,6 +312,13 @@ export function BookingStep({
    * in-progress drags and counter tweaks replace the current entry.
    */
   useEffect(() => {
+    // wait for the URL init before writing — otherwise the first render's
+    // empty state would canonicalize away a shared link's start/end
+    if (!hydrated) return;
+    // an in-flight drag must not touch the URL — otherwise the committed
+    // history entry gets overwritten by every intermediate frame and the
+    // final pointerup (state unchanged) never pushes a new one
+    if (dragRef.current) return;
     const p = new URLSearchParams();
     p.set("room", roomId);
     p.set("mode", mode);
@@ -304,59 +329,72 @@ export function BookingStep({
       p.set("end", selEndIso);
     }
     const url = `?${p.toString()}`;
-    if (window.location.search === url) {
-      navIntent.current = "replace";
-      return;
-    }
-    if (navIntent.current === "push") {
+    const intent = navIntent.current;
+    navIntent.current = "replace";
+    if (window.location.search === url) return;
+    if (intent === "push") {
       window.history.pushState({ sb: 1 }, "", url);
     } else {
       window.history.replaceState({ sb: 1 }, "", url);
     }
-    navIntent.current = "replace";
-  }, [mode, dayIdx, party, selStartIso, selEndIso, roomId]);
+  }, [hydrated, mode, dayIdx, party, selStartIso, selEndIso, roomId, commitSeq]);
 
   /**
    * Availability refresh — patches chip state in place. Manual button,
    * window focus, and a light interval while visible; failures surface
    * as an in-app toast, never a dialog or reload.
    */
-  const refreshRef = useRef<() => Promise<void>>(async () => {});
-  refreshRef.current = async () => {
-    const seq = ++refreshSeq.current;
+  const refreshRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
+  refreshRef.current = async (manual = false) => {
+    // focus and visibilitychange co-fire on tab return — one request only
+    if (inFlight.current) return;
+    inFlight.current = true;
     setRefreshing(true);
     try {
       const res = await fetch(
         `/api/rooms/${encodeURIComponent(roomId)}/availability`,
-        { headers: { accept: "application/json" } },
+        { headers: { accept: "application/json" }, cache: "no-store" },
       );
       if (!res.ok) throw new Error(`availability ${res.status}`);
       const data = (await res.json()) as {
         serverNow?: string;
+        dayStarts?: [number, number];
         bookings?: { start: string; end: string; status: string }[];
       };
-      if (seq !== refreshSeq.current) return;
       if (Array.isArray(data.bookings)) setLiveBookings(data.bookings);
       const t = data.serverNow ? Date.parse(data.serverNow) : NaN;
       if (Number.isFinite(t)) setServerNowMs(t);
+      // midnight rollover: the server window moved — a stale index-based
+      // selection would silently point at different times, so clear it
+      if (
+        Array.isArray(data.dayStarts) &&
+        (data.dayStarts[0] !== days[0] || data.dayStarts[1] !== days[1])
+      ) {
+        setDays(data.dayStarts);
+        setPicked([]);
+        setTooShort(false);
+        setNote("자정이 지나 날짜가 갱신되었습니다 — 시간을 다시 선택해 주세요");
+      }
     } catch {
-      if (seq === refreshSeq.current) {
+      // background polls fail silently; only the manual button toasts
+      if (manual) {
         pushToast({
           kind: "error",
           message: "예약 현황을 불러오지 못했습니다 — 잠시 후 다시 시도해 주세요",
         });
       }
     } finally {
-      if (seq === refreshSeq.current) setRefreshing(false);
+      inFlight.current = false;
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
     if (refreshMs <= 0) return;
     const tick = () => {
-      if (!document.hidden) void refreshRef.current();
+      if (!document.hidden) void refreshRef.current(false);
     };
-    const onFocus = () => void refreshRef.current();
+    const onFocus = () => void refreshRef.current(false);
     const t = setInterval(tick, refreshMs);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", tick);
@@ -373,6 +411,7 @@ export function BookingStep({
    */
   function commitPick(next: number[], slotList = slots) {
     navIntent.current = "push";
+    setCommitSeq((s) => s + 1);
     if (next.length === 0) {
       setPicked([]);
       setTooShort(false);
@@ -487,6 +526,15 @@ export function BookingStep({
     (mode === "hourly" && picked.length > 0 && selection === null) ||
     (selection !== null && !isAvailable(selection, bookedIntervals));
   const canNext = selection !== null && !tooShort && !selectionConflict;
+  // chips that were picked but flipped to taken by a refresh — keep the
+  // dead range visible instead of collapsing to "시간을 선택하세요"
+  const deadRange =
+    mode === "hourly" && selection === null && picked.length > 0
+      ? {
+          start: slots[picked[0]]?.start,
+          end: slots[picked[picked.length - 1]]?.end,
+        }
+      : null;
 
   return (
     <div className="space-y-6 pb-28">
@@ -509,6 +557,7 @@ export function BookingStep({
               disabled={blocked}
               onClick={() => {
                 navIntent.current = "push";
+                setCommitSeq((s) => s + 1);
                 setMode(m);
                 setPicked([]);
                 setNote(null);
@@ -530,13 +579,14 @@ export function BookingStep({
 
       {/* today / tomorrow */}
       <div role="group" aria-label="날짜 선택" className="flex gap-2">
-        {dayStartsUtcMs.map((d, i) => (
+        {days.map((d, i) => (
           <button
             key={d}
             type="button"
             aria-pressed={dayIdx === i}
             onClick={() => {
               navIntent.current = "push";
+              setCommitSeq((s) => s + 1);
               setDayIdx(i);
               setPicked([]);
               setNote(null);
@@ -559,7 +609,8 @@ export function BookingStep({
         <button
           type="button"
           aria-busy={refreshing}
-          onClick={() => void refreshRef.current()}
+          disabled={refreshing}
+          onClick={() => void refreshRef.current(true)}
           className="flex min-h-[44px] items-center gap-1 rounded-chip border border-border bg-surface px-3 py-2 text-[12px] font-medium text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
           <span aria-hidden="true">↻</span> 새로고침
@@ -662,7 +713,10 @@ export function BookingStep({
               type="button"
               aria-label="인원 감소"
               disabled={party <= 1}
-              onClick={() => setParty((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                navIntent.current = "replace";
+                setParty((p) => Math.max(1, p - 1));
+              }}
               className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
             >
               −
@@ -677,7 +731,10 @@ export function BookingStep({
               type="button"
               aria-label="인원 증가"
               disabled={party >= capacity}
-              onClick={() => setParty((p) => Math.min(capacity, p + 1))}
+              onClick={() => {
+                navIntent.current = "replace";
+                setParty((p) => Math.min(capacity, p + 1));
+              }}
               className="h-11 w-11 rounded-chip border border-border text-[18px] text-ink disabled:opacity-40"
             >
               +
@@ -701,7 +758,9 @@ export function BookingStep({
             <p className="truncate text-[13px] font-medium text-ink">
               {selection
                 ? `${fmtHM(selection.start)}–${fmtHM(selection.end)} · ${party}명`
-                : "시간을 선택하세요"}
+                : deadRange?.start && deadRange?.end
+                  ? `${fmtHM(deadRange.start)}–${fmtHM(deadRange.end)} · 마감됨`
+                  : "시간을 선택하세요"}
             </p>
             {selection && (
               <>
@@ -731,6 +790,10 @@ export function BookingStep({
                 : "#"
             }
             aria-disabled={!canNext}
+            tabIndex={canNext ? 0 : -1}
+            onClick={(e) => {
+              if (!canNext) e.preventDefault();
+            }}
             className={`flex h-12 shrink-0 items-center rounded-control px-6 text-[15px] font-medium transition-colors ${
               canNext
                 ? "bg-accent text-surface hover:bg-accent-hover"

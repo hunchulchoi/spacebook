@@ -66,6 +66,15 @@ async function main() {
 
   console.log(JSON.stringify({ url, nav, nav2, summary }, null, 2));
 
+  const n = nav as { pagehide: number; unload: number };
+  const n2 = nav2 as { pagehide: number; unload: number };
+  if (n.pagehide || n.unload || n2.pagehide || n2.unload) {
+    throw new Error("document navigation detected");
+  }
+  if (!url.includes("start=") || !url.includes("end=")) {
+    throw new Error("selection was not reflected in the URL");
+  }
+
   // MinIO upload per working agreement
   const config = storageConfigFromEnv();
   const client = createStorageClient(config);

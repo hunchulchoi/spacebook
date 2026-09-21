@@ -20,14 +20,18 @@ export async function GET(
   ) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const { from, to } = bookingWindow();
+  const { dayStarts, from, to } = bookingWindow();
   const rows = await listRoomBookings(createDb(), roomId, from, to);
-  return NextResponse.json({
-    serverNow: new Date().toISOString(),
-    bookings: rows.map((b) => ({
-      start: b.start.toISOString(),
-      end: b.end.toISOString(),
-      status: b.status,
-    })),
-  });
+  return NextResponse.json(
+    {
+      serverNow: new Date().toISOString(),
+      dayStarts,
+      bookings: rows.map((b) => ({
+        start: b.start.toISOString(),
+        end: b.end.toISOString(),
+        status: b.status,
+      })),
+    },
+    { headers: { "cache-control": "no-store" } },
+  );
 }
