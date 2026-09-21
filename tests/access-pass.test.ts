@@ -233,6 +233,12 @@ run("access pass (DB)", () => {
     if (!res.ok) throw new Error("setup failed");
     const pin = derivePin(res.bookingId);
     const { startAt: start, endAt: end } = await getTimes(res.bookingId);
+    // deliver so the pass is 'sent' — undelivered PINs never verify
+    await deliverDuePass(
+      db,
+      res.bookingId,
+      new Date(start.getTime() - ACCESS_LEAD_MS),
+    );
 
     // before the window (scheduledAt = start − 30min)
     expect(
@@ -284,6 +290,76 @@ run("access pass (DB)", () => {
     expect(
       await verifyAccessPin(db, res.bookingId, derivePin(other), inWindow),
     ).toEqual({ ok: false, code: "invalid" });
+  });
+
+  it("rejects the PIN for cancelled bookings and unsent passes", async () => {
+    const res = await createBooking(db, input({ idempotencyKey: randomUUID() }));
+    if (!res.ok) throw new Error("setup failed");
+    const pin = derivePin(res.bookingId);
+    const { startAt } = await getTimes(res.bookingId);
+    const inWindow = new Date(startAt.getTime() - 10 * 60_000);
+
+    // pending (undelivered) pass → invalid even inside the window
+    expect(
+      await verifyAccessPin(db, res.bookingId, pin, inWindow),
+    ).toEqual({ ok: false, code: "invalid" });
+
+    await deliverDuePass(db, res.bookingId, inWindow);
+    expect(
+      await verifyAccessPin(db, res.bookingId, pin, inWindow),
+    ).toEqual({ ok: true });
+
+    // cancelled booking → PIN dead even inside the window
+    await db
+      .update(schema.slotBookings)
+      .set({ status: "cancelled" })
+      .where(eq(schema.slotBookings.id, res.bookingId));
+    expect(
+      await verifyAccessPin(db, res.bookingId, pin, inWindow),
+    ).toEqual({ ok: false, code: "invalid" });
+  });
+
+  it("does not deliver or resend after the booking window", async () => {
+    const res = await createBooking(db, input({ idempotencyKey: randomUUID() }));
+    if (!res.ok) throw new Error("setup failed");
+    const { endAt } = await getTimes(res.bookingId);
+    const after = new Date(endAt.getTime() + 60_000);
+
+    const late = await deliverDuePass(db, res.bookingId, after);
+    expect(late).toEqual({ ok: true, status: "pending" });
+    expect((await getPass(res.bookingId)).status).toBe("pending");
+
+    const resend = await resendAccessPass(db, res.bookingId, "test", after);
+    expect(resend).toEqual({ ok: false, code: "expired" });
+  });
+
+  it("moveBooking reschedules the pass and resets sent state", async () => {
+    const res = await createBooking(db, input({ idempotencyKey: randomUUID() }));
+    if (!res.ok) throw new Error("setup failed");
+    const { startAt } = await getTimes(res.bookingId);
+    await deliverDuePass(
+      db,
+      res.bookingId,
+      new Date(startAt.getTime() - ACCESS_LEAD_MS),
+    );
+    expect((await getPass(res.bookingId)).status).toBe("sent");
+
+    const { moveBooking } = await import("@/lib/move-booking");
+    const newStart = new Date(startAt.getTime() + 4 * 3600_000);
+    const newEnd = new Date(startAt.getTime() + 6 * 3600_000);
+    const moved = await moveBooking(db, {
+      bookingId: res.bookingId,
+      startAt: newStart,
+      endAt: newEnd,
+      actor: "test",
+    });
+    expect(moved.ok).toBe(true);
+    const pass = await getPass(res.bookingId);
+    expect(pass.status).toBe("pending");
+    expect(pass.sentAt).toBeNull();
+    expect(pass.scheduledAt.getTime()).toBe(
+      newStart.getTime() - ACCESS_LEAD_MS,
+    );
   });
 
   it("verifyAccessPin returns no_pass for a booking without one", async () => {

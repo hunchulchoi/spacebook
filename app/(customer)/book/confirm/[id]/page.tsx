@@ -62,7 +62,7 @@ export default async function ConfirmPage({
     now.getTime() >= row.startAt.getTime() - 30 * 60_000 && now <= row.endAt;
   const passStatus: PassStatus = !pass
     ? "pending"
-    : pass.status === "sent" && now > row.endAt
+    : now > row.endAt
       ? "expired"
       : (pass.status as PassStatus);
   // PIN 평문은 발송 완료 + 유효 구간일 때만 내려보낸다.

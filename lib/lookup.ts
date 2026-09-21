@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { normalizePhone } from "@/lib/checkout";
+import { deliverDuePass } from "@/lib/access-pass";
 
 export const CODE_TTL_MS = 5 * 60 * 1000;
 export const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -213,6 +214,17 @@ export async function verifyLookupCode(
     .where(eq(schema.customers.phone, phone))
     .orderBy(desc(schema.slotBookings.startAt))
     .limit(50);
+
+  // 스케줄러가 없는 MVP — 조회 시점에도 due 출입 패스를 lazy 발송한다.
+  // 발송 실패가 조회 결과를 깨지 않게 건당 격리한다.
+  for (const b of rows) {
+    if (b.status !== "confirmed") continue;
+    try {
+      await deliverDuePass(db, b.id);
+    } catch {
+      // mock delivery failure must not break the lookup
+    }
+  }
 
   return { ok: true, bookings: rows };
 }

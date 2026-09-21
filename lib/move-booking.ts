@@ -126,6 +126,19 @@ export async function moveBooking(
         })
         .where(eq(schema.slotBookings.id, bk.id));
 
+      // 출입 패스 재스케줄 — 새 시작 −30분. 이미 발송된 패스는 pending으로
+      // 되돌려 새 시간대 안내가 다시 발송되게 한다 (PIN은 bookingId 유도라
+      // 변하지 않지만 메시지의 시간 정보가 바뀌므로 재발송이 맞다).
+      await tx
+        .update(schema.accessPasses)
+        .set({
+          scheduledAt: new Date(s - 30 * 60_000),
+          status: "pending",
+          sentAt: null,
+          updatedBy: input.actor ?? "admin",
+        })
+        .where(eq(schema.accessPasses.bookingId, bk.id));
+
       return { ok: true, bookingId: bk.id, totalPrice };
     });
   } catch (err) {

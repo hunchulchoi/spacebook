@@ -22,13 +22,17 @@ function pinSecret(): string {
   return s;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * 4자리 도어락 PIN을 bookingId에서 HMAC으로 유도한다. 테이블에 평문을
  * 저장하지 않으므로 access_passes 유출만으로는 PIN을 알 수 없다.
+ * 소문자로 정규화 — UUID는 대소문자를 구분하지 않지만 HMAC은 구분한다.
  */
 export function derivePin(bookingId: string): string {
   const h = createHmac("sha256", pinSecret())
-    .update(`pin:${bookingId}`)
+    .update(`pin:${bookingId.toLowerCase()}`)
     .digest();
   return String((h.readUInt32BE(0) % 9000) + 1000);
 }
@@ -151,6 +155,7 @@ export async function deliverDuePass(
   bookingId: string,
   now: Date = new Date(),
 ): Promise<DeliverResult> {
+  if (!UUID_RE.test(bookingId)) return { ok: false, code: "no_pass" };
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${bookingId}))`,
@@ -159,6 +164,9 @@ export async function deliverDuePass(
     if (!row) return { ok: false as const, code: "no_pass" as const };
     if (row.bookingStatus === "cancelled") {
       return { ok: false as const, code: "cancelled" as const };
+    }
+    if (now > row.endAt) {
+      return { ok: true as const, status: row.status as "pending" | "sent" | "failed" };
     }
     if (row.status !== "pending" || now < row.scheduledAt) {
       return {
@@ -188,7 +196,11 @@ export async function deliverDuePass(
 
 export type ResendResult =
   | { ok: true; status: "sent" | "failed" }
-  | { ok: false; code: "no_pass" | "cancelled" | "cooldown"; retryAfterSec?: number };
+  | {
+      ok: false;
+      code: "no_pass" | "cancelled" | "cooldown" | "expired";
+      retryAfterSec?: number;
+    };
 
 /** 재발송 — 쿨다운 + resendCount/updatedBy 감사. advisory lock 직렬화. */
 export async function resendAccessPass(
@@ -197,6 +209,7 @@ export async function resendAccessPass(
   actor: string,
   now: Date = new Date(),
 ): Promise<ResendResult> {
+  if (!UUID_RE.test(bookingId)) return { ok: false, code: "no_pass" };
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${bookingId}))`,
@@ -205,6 +218,9 @@ export async function resendAccessPass(
     if (!row) return { ok: false as const, code: "no_pass" as const };
     if (row.bookingStatus === "cancelled") {
       return { ok: false as const, code: "cancelled" as const };
+    }
+    if (now > row.endAt) {
+      return { ok: false as const, code: "expired" as const };
     }
     const last = row.lastAttemptAt;
     if (last) {
@@ -254,10 +270,13 @@ export async function verifyAccessPin(
   now: Date = new Date(),
 ): Promise<VerifyPinResult> {
   if (!/^\d{4}$/.test(pin)) return { ok: false, code: "invalid" };
+  if (!UUID_RE.test(bookingId)) return { ok: false, code: "no_pass" };
   const [row] = await db
     .select({
       scheduledAt: schema.accessPasses.scheduledAt,
       endAt: schema.slotBookings.endAt,
+      status: schema.accessPasses.status,
+      bookingStatus: schema.slotBookings.status,
     })
     .from(schema.accessPasses)
     .innerJoin(
@@ -269,6 +288,13 @@ export async function verifyAccessPin(
   if (!row) return { ok: false, code: "no_pass" };
   if (now < row.scheduledAt) return { ok: false, code: "not_due" };
   if (now > row.endAt) return { ok: false, code: "expired" };
+  // 취소·차단된 예약이나 미발송 패스의 PIN은 유효 구간 안에서도 거부
+  if (
+    (row.bookingStatus !== "confirmed" && row.bookingStatus !== "in_use") ||
+    row.status !== "sent"
+  ) {
+    return { ok: false, code: "invalid" };
+  }
 
   const expected = Buffer.from(derivePin(bookingId));
   const actual = Buffer.from(pin);
