@@ -30,16 +30,22 @@ export function validateUpload(
   contentType: string,
   filename = "",
 ): string | null {
+  // hasOwn guards against "__proto__"/"constructor" resolving via the
+  // prototype chain to a truthy non-policy object.
+  if (!Object.hasOwn(UPLOAD_KINDS, kind)) return `unknown kind "${kind}"`;
   const policy = UPLOAD_KINDS[kind as UploadKind];
-  if (!policy) return `unknown kind "${kind}"`;
   if (size <= 0) return "empty file";
   if (size > policy.maxBytes)
     return `file size ${size} exceeds limit ${policy.maxBytes}`;
+  const ext = filename.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? "";
+  // When the filename carries an extension it must be whitelisted —
+  // a valid MIME must not smuggle `x.exe` through.
+  if (ext && !(policy.extensions as readonly string[]).includes(ext))
+    return `extension "${ext}" not allowed for ${kind}`;
   const type = contentType.split(";")[0].trim().toLowerCase();
   if (type === "" || type === "application/octet-stream") {
     // Clients often send octet-stream — fall back to the extension.
-    const ext = filename.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? "";
-    if ((policy.extensions as readonly string[]).includes(ext)) return null;
+    if (ext) return null; // already whitelisted above
   }
   if (!(policy.types as readonly string[]).includes(type))
     return `type "${contentType || "unknown"}" not allowed for ${kind}`;

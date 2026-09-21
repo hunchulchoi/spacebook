@@ -69,6 +69,21 @@ describe("validateUpload", () => {
     expect(validateUpload("exe", 10, "image/png")).toMatch(/unknown/i);
   });
 
+  it("rejects prototype-chain kinds like __proto__", () => {
+    expect(validateUpload("__proto__", 10, "image/png")).toMatch(/unknown/i);
+    expect(validateUpload("constructor", 10, "image/png")).toMatch(/unknown/i);
+  });
+
+  it("rejects whitelisted MIME with a disallowed filename extension", () => {
+    expect(
+      validateUpload("room-image", 100, "image/jpeg", "malware.exe"),
+    ).toMatch(/extension/i);
+    expect(validateUpload("room-image", 100, "image/jpeg", "photo")).toBeNull();
+    expect(
+      validateUpload("room-image", 100, "image/jpeg", "photo.jpg"),
+    ).toBeNull();
+  });
+
   it("rejects disallowed content types", () => {
     expect(validateUpload("room-image", 10, "text/html")).toMatch(/type/i);
     expect(validateUpload("ledger-csv", 10, "image/png")).toMatch(/type/i);
@@ -102,7 +117,7 @@ describe("validateUpload", () => {
     ).toBeNull();
     expect(
       validateUpload("room-image", 100, "application/octet-stream", "a.exe"),
-    ).toMatch(/type/i);
+    ).toMatch(/extension|type/i);
   });
 });
 

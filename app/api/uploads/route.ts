@@ -37,9 +37,11 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(res.body, { status: res.status });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "upload failed";
-    const status = /env incomplete/i.test(msg) ? 503 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    // Don't leak env names / storage internals to the client.
+    console.error("upload failed:", e);
+    const status =
+      e instanceof Error && /env incomplete/i.test(e.message) ? 503 : 500;
+    return NextResponse.json({ error: "upload failed" }, { status });
   }
 }
 
@@ -57,8 +59,9 @@ export async function DELETE(req: Request) {
     await deleteObject(createStorageClient(config), config, key);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "delete failed";
-    const status = /env incomplete/i.test(msg) ? 503 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    console.error("delete failed:", e);
+    const status =
+      e instanceof Error && /env incomplete/i.test(e.message) ? 503 : 500;
+    return NextResponse.json({ error: "delete failed" }, { status });
   }
 }
