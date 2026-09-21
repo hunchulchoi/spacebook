@@ -22,3 +22,15 @@
 - `npm test` → 91/91 (grid 로직 8 + 그리드 SSR 5 추가)
 - dev 서버 `/admin/grid` 200, 셀 aria-label 확인
 - `tsc --noEmit`, `eslint` clean
+
+## 3-에이전트 리뷰 반영 (codex/agent/agy)
+
+- 🔴 drawer+modal 이중 마운트 → 클릭 시 상대 state 클리어; Esc/백드롭 닫기 + aria-modal
+- 🔴 blocked 셀 "1명" 표시 → "차단" 라벨; aria-label을 td→button으로 이동
+- 🔴 seed가 내일만 → 오늘 예약 2건 추가 (day=0 기본 화면에서 보임)
+- 🔴 `cellStatus` 우선순위 외 상태(cancelled) indexOf(-1) 최우선 버그 → 필터로 방어; 우선순위를 룸리스트와 통일(blocked>in_use>confirmed)
+- 🔴 `blockSlot` 서버 검증 추가: UUID/30분 정렬/≤24h/과거 종료 거부
+- 🟡 셀 단위 1h→30분 (같은 시간대 복수 예약 마스킹 해소)
+- 🟡 차단 최소 30분, 예약 최소 1시간 종료 옵션; kind 전환 시 에러 클리어
+- 🟡 룸 0개 지점 빈 상태; 지점 칩 href 직접 조합; overnight 드로어 날짜 표기
+- 테스트: blockSlot DB 5 + overnight head/우선순위 3 → 99/99

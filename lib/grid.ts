@@ -20,17 +20,23 @@ export interface GridCell {
   booking?: GridBooking;
 }
 
-/** display priority when multiple bookings overlap one cell */
-const PRIORITY: BookingStatus[] = ["in_use", "confirmed", "blocked"];
+/** display priority when multiple bookings overlap one cell —
+ *  same order as the room-list availability badge */
+const PRIORITY: BookingStatus[] = ["blocked", "in_use", "confirmed"];
 
-/** Status of one cell — bookings already filtered to active statuses. */
+/** Status of one cell — cancelled/unknown statuses are ignored. */
 export function cellStatus(
   cellStartMs: number,
   cellEndMs: number,
   bookings: GridBooking[],
 ): GridCell {
   const hit = bookings
-    .filter((b) => b.start.getTime() < cellEndMs && b.end.getTime() > cellStartMs)
+    .filter(
+      (b) =>
+        PRIORITY.includes(b.status) &&
+        b.start.getTime() < cellEndMs &&
+        b.end.getTime() > cellStartMs,
+    )
     .sort(
       (a, b) => PRIORITY.indexOf(a.status) - PRIORITY.indexOf(b.status),
     )[0];

@@ -103,21 +103,25 @@ async function main() {
     console.log("customer created:", customer.id);
   }
 
-  // Sample bookings tomorrow (UTC+9 business hours), per-booking idempotent.
+  // Sample bookings today + tomorrow (KST business hours), per-booking idempotent.
   const now = new Date();
   const kst = new Date(now.getTime() + 9 * 3600_000);
-  const tomorrowUtcMidnight = Date.UTC(
+  const todayUtcMidnight = Date.UTC(
     kst.getUTCFullYear(),
     kst.getUTCMonth(),
-    kst.getUTCDate() + 1,
+    kst.getUTCDate(),
   );
-  const kstAt = (h: number) =>
-    new Date(tomorrowUtcMidnight + (h - 9) * 3600_000);
+  const kstAt = (dayOffset: number, h: number) =>
+    new Date(todayUtcMidnight + (dayOffset * 24 + h - 9) * 3600_000);
 
   const wanted = [
-    { roomId: roomA.id, start: kstAt(10), end: kstAt(12), partySize: 4, totalPrice: 30000 },
-    { roomId: roomA.id, start: kstAt(14), end: kstAt(16), partySize: 2, totalPrice: 30000 },
-    { roomId: roomB.id, start: kstAt(11), end: kstAt(13), partySize: 8, totalPrice: 50000 },
+    // today — visible on the grid's default day=0 view
+    { roomId: roomA.id, start: kstAt(0, 10), end: kstAt(0, 12), partySize: 4, totalPrice: 30000 },
+    { roomId: roomB.id, start: kstAt(0, 15), end: kstAt(0, 17), partySize: 6, totalPrice: 50000 },
+    // tomorrow
+    { roomId: roomA.id, start: kstAt(1, 10), end: kstAt(1, 12), partySize: 4, totalPrice: 30000 },
+    { roomId: roomA.id, start: kstAt(1, 14), end: kstAt(1, 16), partySize: 2, totalPrice: 30000 },
+    { roomId: roomB.id, start: kstAt(1, 11), end: kstAt(1, 13), partySize: 8, totalPrice: 50000 },
   ];
 
   for (const w of wanted) {

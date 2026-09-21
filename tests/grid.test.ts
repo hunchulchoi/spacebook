@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { buildDayGrid, cellStatus, type GridBooking } from "@/lib/grid";
 
 const H = 3600_000;
-const day0 = Date.UTC(2030, 5, 1); // UTC ms of KST midnight
+// UTC ms of KST midnight 2030-06-01 (= May 31 15:00Z)
+const day0 = Date.UTC(2030, 4, 31, 15);
 
 const roomA = { id: "room-a", name: "A룸", capacity: 4 };
 const roomB = { id: "room-b", name: "B룸", capacity: 8 };
@@ -48,6 +49,15 @@ describe("cellStatus", () => {
     ]);
     expect(c.status).toBe("in_use");
   });
+
+  it("blocked outranks confirmed; cancelled is ignored", () => {
+    const c = cellStatus(day0 + 10 * H, day0 + 11 * H, [
+      bk("room-a", 10, 12, "confirmed"),
+      bk("room-a", 10, 11, "blocked"),
+      bk("room-a", 10, 11, "cancelled"),
+    ]);
+    expect(c.status).toBe("blocked");
+  });
 });
 
 describe("buildDayGrid", () => {
@@ -92,6 +102,33 @@ describe("buildDayGrid", () => {
     const b = grid[1];
     expect(b.cells[10].status).toBe("confirmed"); // 19:00
     expect(b.cells[12].status).toBe("confirmed"); // 21:00
+  });
+
+  it("overnight head (started yesterday, ends this morning) fills early cells", () => {
+    const grid = buildDayGrid({
+      rooms,
+      // yesterday 19:00 → today 08:00 (day0-5h .. day0+8h)
+      bookings: [bk("room-a", -5, 8, "confirmed")],
+      openHour: 9,
+      closeHour: 22,
+      dayStartUtcMs: day0,
+    });
+    // ends before open → all cells available
+    expect(grid[0].cells.every((c) => c.status === "available")).toBe(true);
+  });
+
+  it("overnight head overlapping open hours marks early cells", () => {
+    const grid = buildDayGrid({
+      rooms,
+      // yesterday 22:00 → today 10:30
+      bookings: [bk("room-a", -2, 10.5, "confirmed")],
+      openHour: 9,
+      closeHour: 12,
+      dayStartUtcMs: day0,
+    });
+    expect(grid[0].cells[0].status).toBe("confirmed"); // 09:00
+    expect(grid[0].cells[1].status).toBe("confirmed"); // 10:00
+    expect(grid[0].cells[2].status).toBe("available"); // 11:00
   });
 
   it("blocked cells render as blocked", () => {

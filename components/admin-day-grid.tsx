@@ -48,6 +48,14 @@ function fmtHM(ms: number): string {
   }).format(new Date(ms));
 }
 
+function fmtMD(ms: number): string {
+  return new Intl.DateTimeFormat("ko-KR", {
+    month: "long",
+    day: "numeric",
+    timeZone: "Asia/Seoul",
+  }).format(new Date(ms));
+}
+
 export function AdminDayGrid(props: AdminDayGridProps) {
   const router = useRouter();
   const {
@@ -83,10 +91,31 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     openHour,
     closeHour,
     dayStartUtcMs,
+    stepMin: 30,
   });
 
-  const hourLabels: number[] = [];
-  for (let h = openHour; h < closeHour; h++) hourLabels.push(h);
+  // 30-min column boundaries
+  const colStarts: number[] = [];
+  for (
+    let t = dayStartUtcMs + openHour * 3600_000;
+    t < dayStartUtcMs + closeHour * 3600_000;
+    t += 1800_000
+  ) {
+    colStarts.push(t);
+  }
+
+  // esc closes any open overlay
+  useEffect(() => {
+    if (!selected && !createAt) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelected(null);
+        setCreateAt(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected, createAt]);
 
   return (
     <div>
@@ -131,12 +160,12 @@ export function AdminDayGrid(props: AdminDayGridProps) {
               <th className="sticky left-0 bg-surface p-2 text-left text-[12px] font-medium text-muted">
                 룸
               </th>
-              {hourLabels.map((h) => (
+              {colStarts.map((t) => (
                 <th
-                  key={h}
+                  key={t}
                   className="border-l border-border p-1 text-center text-[11px] font-normal text-muted"
                 >
-                  {String(h).padStart(2, "0")}:00
+                  {fmtHM(t)}
                 </th>
               ))}
             </tr>
@@ -157,24 +186,32 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   <td
                     key={cell.startMs}
                     role="gridcell"
-                    aria-label={`${row.roomName} ${fmtHM(cell.startMs)} ${STATUS_LABEL[cell.status]}`}
                     className="border-l border-border p-0.5"
                   >
                     <button
                       type="button"
-                      onClick={() =>
-                        cell.booking
-                          ? setSelected(cell.booking)
-                          : setCreateAt({
-                              roomId: row.roomId,
-                              roomName: row.roomName,
-                              capacity: row.capacity,
-                              startMs: cell.startMs,
-                            })
-                      }
+                      aria-label={`${row.roomName} ${fmtHM(cell.startMs)} ${STATUS_LABEL[cell.status]}`}
+                      onClick={() => {
+                        if (cell.booking) {
+                          setCreateAt(null);
+                          setSelected(cell.booking);
+                        } else {
+                          setSelected(null);
+                          setCreateAt({
+                            roomId: row.roomId,
+                            roomName: row.roomName,
+                            capacity: row.capacity,
+                            startMs: cell.startMs,
+                          });
+                        }
+                      }}
                       className={`h-10 w-full rounded-sm border text-[10px] transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 ${STATUS_CLS[cell.status]}`}
                     >
-                      {cell.booking ? cell.booking.partySize + "명" : ""}
+                      {cell.booking
+                        ? cell.status === "blocked"
+                          ? "차단"
+                          : `${cell.booking.partySize}명`
+                        : ""}
                     </button>
                   </td>
                 ))}
@@ -185,11 +222,18 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       </div>
 
       {selected && (
-        <aside
-          role="dialog"
-          aria-label="예약 상세"
-          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm border-l border-border bg-surface p-5 shadow-modal"
-        >
+        <>
+          <div
+            aria-hidden
+            onClick={() => setSelected(null)}
+            className="fixed inset-0 z-30 bg-ink/30"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="예약 상세"
+            className="fixed inset-y-0 right-0 z-40 w-full max-w-sm border-l border-border bg-surface p-5 shadow-modal"
+          >
           <h2 className="text-[17px] font-semibold text-ink">예약 상세</h2>
           <dl className="mt-4 space-y-2 text-[14px]">
             <div className="flex justify-between">
@@ -201,7 +245,13 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             <div className="flex justify-between">
               <dt className="text-muted">시간</dt>
               <dd className="font-medium text-ink">
-                {fmtHM(selected.start.getTime())}–{fmtHM(selected.end.getTime())}
+                {fmtMD(selected.start.getTime())}{" "}
+                {fmtHM(selected.start.getTime())}–
+                {fmtMD(selected.start.getTime()) ===
+                fmtMD(selected.end.getTime())
+                  ? ""
+                  : `${fmtMD(selected.end.getTime())} `}
+                {fmtHM(selected.end.getTime())}
               </dd>
             </div>
             <div className="flex justify-between">
@@ -236,18 +286,26 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           >
             닫기
           </button>
-        </aside>
+          </aside>
+        </>
       )}
 
       {createAt && (
-        <AdminCreateModal
+        <>
+          <div
+            aria-hidden
+            onClick={() => setCreateAt(null)}
+            className="fixed inset-0 z-30 bg-ink/30"
+          />
+          <AdminCreateModal
           roomId={createAt.roomId}
           roomName={createAt.roomName}
           startMs={createAt.startMs}
           dayEndMs={dayStartUtcMs + closeHour * 3600_000}
           capacity={createAt.capacity}
-          onClose={() => setCreateAt(null)}
-        />
+            onClose={() => setCreateAt(null)}
+          />
+        </>
       )}
     </div>
   );

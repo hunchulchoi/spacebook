@@ -51,12 +51,14 @@ export function AdminCreateModal({
   const [pending, startTransition] = useTransition();
   const [idemKey] = useState(genKey);
 
-  // end options: 30-min steps, 1h..close
+  // end options: 30-min steps to close; block min 30min, booking min 1h
+  const minDur = kind === "block" ? 1800_000 : 3600_000;
   const endOptions: number[] = [];
-  for (let t = startMs + 3600_000; t <= dayEndMs; t += 1800_000) {
+  for (let t = startMs + minDur; t <= dayEndMs; t += 1800_000) {
     endOptions.push(t);
   }
-  const endMs = endOptions[endIdx] ?? startMs + 3600_000;
+  const endMs =
+    endOptions[Math.min(endIdx, endOptions.length - 1)] ?? startMs + minDur;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,6 +94,7 @@ export function AdminCreateModal({
   return (
     <div
       role="dialog"
+      aria-modal="true"
       aria-label="슬롯 생성"
       className="fixed inset-x-4 top-24 z-40 mx-auto max-w-sm rounded-card border border-border bg-surface p-5 shadow-modal"
     >
@@ -114,7 +117,11 @@ export function AdminCreateModal({
             key={k}
             type="button"
             aria-pressed={kind === k}
-            onClick={() => setKind(k)}
+            onClick={() => {
+              setKind(k);
+              setError(null);
+              setEndIdx(0);
+            }}
             className={`min-h-[40px] flex-1 rounded-chip border text-[13px] font-medium ${
               kind === k
                 ? "border-accent bg-accent-soft text-accent"

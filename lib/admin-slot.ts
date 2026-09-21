@@ -10,6 +10,9 @@ function pgCode(e: unknown): string | undefined {
   return err?.code ?? err?.cause?.code;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Admin "block" slot — no customer, no payment. Overlap → conflict. */
 export async function blockSlot(
   db: Db,
@@ -19,7 +22,17 @@ export async function blockSlot(
     endAt: Date;
   },
 ): Promise<AdminSlotResult> {
-  if (input.endAt.getTime() <= input.startAt.getTime()) {
+  const s = input.startAt.getTime();
+  const e = input.endAt.getTime();
+  if (
+    !UUID_RE.test(input.roomId) ||
+    e <= s ||
+    // 30-min aligned, ≤24h, not fully in the past (same rule as checkout)
+    s % (30 * 60_000) !== 0 ||
+    e % (30 * 60_000) !== 0 ||
+    e - s > 24 * 3600_000 ||
+    e <= Date.now()
+  ) {
     return { ok: false, code: "invalid" };
   }
   const [room] = await db

@@ -85,8 +85,8 @@ export default async function AdminGridPage({
     timeZone: "Asia/Seoul",
   }).format(new Date(dayStart));
 
-  const href = (offset: number) =>
-    `/admin/grid?branch=${branch.id}&day=${offset}`;
+  const href = (bId: string, offset: number) =>
+    `/admin/grid?branch=${bId}&day=${offset}`;
 
   return (
     <div>
@@ -95,7 +95,7 @@ export default async function AdminGridPage({
           {branches.map((b) => (
             <a
               key={b.id}
-              href={href(dayOffset).replace(`branch=${branch.id}`, `branch=${b.id}`)}
+              href={href(b.id, dayOffset)}
               aria-current={b.id === branch.id ? "true" : undefined}
               className={`shrink-0 rounded-chip border px-3 py-2 text-[13px] font-medium ${
                 b.id === branch.id
@@ -129,9 +129,14 @@ export default async function AdminGridPage({
         dayLabel={dayLabel}
         openHour={branch.openHour}
         closeHour={branch.closeHour}
-        prevHref={href(dayOffset - 1)}
-        nextHref={href(dayOffset + 1)}
+        prevHref={href(branch.id, dayOffset - 1)}
+        nextHref={href(branch.id, dayOffset + 1)}
       />
+      {rooms.length === 0 && (
+        <p className="mt-4 rounded-card border border-border bg-surface p-4 text-center text-[13px] text-muted">
+          이 지점에 등록된 룸이 없습니다
+        </p>
+      )}
     </div>
   );
 }
