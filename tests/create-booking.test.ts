@@ -50,7 +50,13 @@ run("createBooking (DB)", () => {
   it("creates a confirmed booking and returns its id", async () => {
     const res = await createBooking(db, input());
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.bookingId).toBeTruthy();
+    if (res.ok) {
+      const [row] = await db
+        .select({ status: schema.slotBookings.status })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, res.bookingId));
+      expect(row.status).toBe("confirmed");
+    }
   });
 
   it("is idempotent: same key returns the same booking id", async () => {
@@ -76,15 +82,39 @@ run("createBooking (DB)", () => {
   });
 
   it("conflict: overlapping insert returns code conflict, no throw", async () => {
+    // self-contained: seed its own booking, then overlap it
+    const first = await createBooking(
+      db,
+      input({
+        startAt: "2031-03-10T10:00:00+09:00",
+        endAt: "2031-03-10T12:00:00+09:00",
+      }),
+    );
+    expect(first.ok).toBe(true);
     const res = await createBooking(
       db,
       input({
-        startAt: "2031-03-01T11:00:00+09:00",
-        endAt: "2031-03-01T13:00:00+09:00",
+        startAt: "2031-03-10T11:00:00+09:00",
+        endAt: "2031-03-10T13:00:00+09:00",
       }),
     );
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe("conflict");
+  });
+
+  it("concurrent double-submit with same key yields one booking", async () => {
+    const key = randomUUID();
+    const args = input({
+      startAt: "2031-03-11T10:00:00+09:00",
+      endAt: "2031-03-11T11:00:00+09:00",
+      idempotencyKey: key,
+    });
+    const [a, b] = await Promise.all([
+      createBooking(db, args),
+      createBooking(db, args),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    if (a.ok && b.ok) expect(a.bookingId).toBe(b.bookingId);
   });
 
   it("rejects party size over room capacity", async () => {

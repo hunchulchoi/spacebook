@@ -46,7 +46,42 @@ describe("validateCheckout", () => {
   });
 
   it("rejects non-uuid roomId", () => {
-    expect(validateCheckout({ ...valid, roomId: "abc" })?.time).toBeTruthy();
+    expect(validateCheckout({ ...valid, roomId: "abc" })?.request).toBeTruthy();
+  });
+
+  it("rejects missing/invalid idempotencyKey", () => {
+    expect(
+      validateCheckout({ ...valid, idempotencyKey: "" })?.idempotency,
+    ).toBeTruthy();
+    expect(
+      validateCheckout({ ...valid, idempotencyKey: "not-a-uuid" })
+        ?.idempotency,
+    ).toBeTruthy();
+  });
+
+  it("rejects past start time", () => {
+    const res = validateCheckout({
+      ...valid,
+      startAt: "2000-01-01T10:00:00+09:00",
+      endAt: "2000-01-01T12:00:00+09:00",
+    });
+    expect(res?.time).toBeTruthy();
+  });
+
+  it("rejects non-30-min-aligned times", () => {
+    const res = validateCheckout({
+      ...valid,
+      startAt: "2030-06-01T10:15:00+09:00",
+    });
+    expect(res?.time).toBeTruthy();
+  });
+
+  it("rejects duration over 24h", () => {
+    const res = validateCheckout({
+      ...valid,
+      endAt: "2030-06-03T10:00:00+09:00",
+    });
+    expect(res?.time).toBeTruthy();
   });
 });
 

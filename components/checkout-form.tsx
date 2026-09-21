@@ -1,8 +1,20 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { Toast, type ToastData } from "@/components/toast";
 import { submitBooking } from "@/app/(customer)/book/[roomId]/checkout/actions";
+
+/** crypto.randomUUID is HTTPS/localhost-only — fallback for plain-HTTP LAN */
+function genKey(): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 
 export interface CheckoutFormProps {
   roomId: string;
@@ -26,7 +38,19 @@ function fmtRange(startIso: string, endIso: string): string {
     hour12: false,
     timeZone: "Asia/Seoul",
   });
-  return `${d} ${t.format(new Date(startIso))}–${t.format(new Date(endIso))}`;
+  const sDate = new Date(startIso);
+  const eDate = new Date(endIso);
+  const sameDay =
+    new Intl.DateTimeFormat("ko-KR", {
+      day: "numeric",
+      timeZone: "Asia/Seoul",
+    }).format(sDate) ===
+    new Intl.DateTimeFormat("ko-KR", {
+      day: "numeric",
+      timeZone: "Asia/Seoul",
+    }).format(eDate);
+  const endLabel = `${sameDay ? "" : "익일 "}${t.format(eDate)}`;
+  return `${d} ${t.format(sDate)}–${endLabel}`;
 }
 
 export function CheckoutForm({
@@ -41,7 +65,7 @@ export function CheckoutForm({
   const [phone, setPhone] = useState("");
   const [toast, setToast] = useState<ToastData | null>(null);
   const [pending, startTransition] = useTransition();
-  const [idemKey] = useState(() => crypto.randomUUID());
+  const [idemKey] = useState(genKey);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -81,7 +105,15 @@ export function CheckoutForm({
       <Toast toast={toast} onClose={() => setToast(null)} />
 
       <div>
-        <h1 className="text-[22px] font-semibold text-ink">예약 정보 입력</h1>
+        <Link
+          href={`/book/${roomId}`}
+          className="text-[13px] font-medium text-accent"
+        >
+          ← 시간 다시 선택
+        </Link>
+        <h1 className="mt-1 text-[22px] font-semibold text-ink">
+          예약 정보 입력
+        </h1>
         <p className="mt-1 text-[13px] text-muted">{roomName}</p>
       </div>
 
@@ -120,6 +152,7 @@ export function CheckoutForm({
             name="name"
             type="text"
             required
+            disabled={pending}
             minLength={2}
             autoComplete="name"
             value={name}
@@ -140,6 +173,7 @@ export function CheckoutForm({
             name="phone"
             type="tel"
             required
+            disabled={pending}
             autoComplete="tel"
             inputMode="tel"
             value={phone}

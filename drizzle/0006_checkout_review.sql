@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "slot_bookings_idem_uq" ON "slot_bookings" USING btree ("idempotency_key") WHERE "slot_bookings"."idempotency_key" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "customers" ADD CONSTRAINT "customers_phone_uq" UNIQUE("phone");

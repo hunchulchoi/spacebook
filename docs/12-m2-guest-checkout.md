@@ -23,3 +23,16 @@
 - `npm test` → 73/73 (checkout 검증 8 + createBooking DB 7 + 폼 렌더 5 추가)
 - dev 서버: checkout 200(파라미터), 404(없음), room step 200
 - `tsc --noEmit`, `eslint` clean
+
+## 3-에이전트 리뷰 반영 (codex/agent/agy)
+
+- 🔴 idempotencyKey UUID 강제 검증 — 빈 키로 유니크 우회 차단
+- 🔴 고객 upsert `onConflictDoUpdate`(phone unique + 행 잠금) — 동시 체크아웃 race 해소, 이름 최신화
+- 🔴 과거 판정 `end <= now`로 통일 — 진행 중 슬롯 결제 허용(칩 규칙과 일치)
+- 스키마 드리프트 해소: idem_uq를 drizzle uniqueIndex로 선언, `customers_phone_uq` 추가 (0006)
+- 23505는 `constraint_name`으로 스코핑 (slot_bookings_idem_uq만 replay)
+- replay 조회를 고객 upsert 앞으로 — 재전송 시 orphan 고객 방지
+- 시간 서버 검증: 30분 정렬 + ≤24h + 미래
+- confirm 페이지: status != confirmed → 404
+- Toast 타이머 안정화(ref), crypto.randomUUID HTTP 폴백, 전화 공백 허용, 충돌 시 "← 시간 다시 선택" 링크, pending 중 input disabled, 익일 표기
+- 테스트: conflict 자립화, confirmed assert, 동시 더블서브밋, 멱등키/과거/비정렬/24h 케이스 → 78/78

@@ -13,10 +13,17 @@ export type CreateBookingResult =
   | { ok: false; code: "invalid"; errors: CheckoutErrors }
   | { ok: false; code: "error"; message: string };
 
-function pgCode(e: unknown): string | undefined {
-  const err = e as { code?: string; cause?: { code?: string } };
+function pgError(e: unknown): { code?: string; constraint?: string } {
+  const err = e as {
+    code?: string;
+    constraint_name?: string;
+    cause?: { code?: string; constraint_name?: string };
+  };
   // drizzle wraps driver errors — the PostgresError lives on .cause
-  return err?.code ?? err?.cause?.code;
+  return {
+    code: err?.code ?? err?.cause?.code,
+    constraint: err?.constraint_name ?? err?.cause?.constraint_name,
+  };
 }
 
 /**
@@ -67,28 +74,28 @@ export async function createBooking(
 
   try {
     return await db.transaction(async (tx) => {
-      // reuse customer by normalized phone
-      const existing = await tx
-        .select({ id: schema.customers.id })
-        .from(schema.customers)
-        .where(eq(schema.customers.phone, phone))
-        .limit(1);
-      const customerId =
-        existing[0]?.id ??
-        (
-          await tx
-            .insert(schema.customers)
-            .values({ name, phone })
-            .returning({ id: schema.customers.id })
-        )[0].id;
-
-      // idempotent replay: same key returns the original booking
+      // idempotent replay first: same key returns the original booking
+      // without creating an orphan customer
       const replay = await tx
         .select({ id: schema.slotBookings.id })
         .from(schema.slotBookings)
         .where(eq(schema.slotBookings.idempotencyKey, input.idempotencyKey))
         .limit(1);
       if (replay[0]) return { ok: true, bookingId: replay[0].id };
+
+      // upsert customer by unique phone — onConflictDoUpdate takes a row
+      // lock, so concurrent same-phone checkouts serialize here instead of
+      // racing an insert + invisible-row refetch
+      const customerId = (
+        await tx
+          .insert(schema.customers)
+          .values({ name, phone })
+          .onConflictDoUpdate({
+            target: schema.customers.phone,
+            set: { name },
+          })
+          .returning({ id: schema.customers.id })
+      )[0].id;
 
       const inserted = await tx
         .insert(schema.slotBookings)
@@ -107,9 +114,9 @@ export async function createBooking(
       return { ok: true, bookingId: inserted[0].id };
     });
   } catch (e) {
-    const code = pgCode(e);
-    if (code === "23P01") return { ok: false, code: "conflict" };
-    if (code === "23505") {
+    const pg = pgError(e);
+    if (pg.code === "23P01") return { ok: false, code: "conflict" };
+    if (pg.code === "23505" && pg.constraint === "slot_bookings_idem_uq") {
       // raced double-submit — fetch the winner
       const winner = await db
         .select({ id: schema.slotBookings.id })

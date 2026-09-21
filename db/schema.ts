@@ -6,6 +6,7 @@ import {
   timestamp,
   index,
   unique,
+  uniqueIndex,
   check,
   foreignKey,
 } from "drizzle-orm/pg-core";
@@ -57,14 +58,18 @@ export const rooms = pgTable(
   ],
 );
 
-export const customers = pgTable("customers", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  phone: text("phone").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [unique("customers_phone_uq").on(t.phone)],
+);
 
 /**
  * Double-booking is enforced at the DB layer by an exclusion constraint
@@ -99,6 +104,10 @@ export const slotBookings = pgTable(
   (t) => [
     index("slot_bookings_room_time_idx").on(t.roomId, t.startAt),
     index("slot_bookings_branch_time_idx").on(t.branchId, t.startAt),
+    // partial unique — double-submit with the same key replays the row
+    uniqueIndex("slot_bookings_idem_uq")
+      .on(t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
     foreignKey({
       columns: [t.branchId, t.roomId],
       foreignColumns: [rooms.branchId, rooms.id],

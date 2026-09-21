@@ -45,7 +45,7 @@ export default async function ConfirmPage({
     )
     .where(eq(schema.slotBookings.id, id))
     .limit(1);
-  if (!row) notFound();
+  if (!row || row.status !== "confirmed") notFound();
 
   return (
     <div className="space-y-6">

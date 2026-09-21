@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export interface ToastData {
   kind: "error" | "info";
@@ -14,11 +14,14 @@ export function Toast({
   toast: ToastData | null;
   onClose: () => void;
 }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(onClose, 4000);
+    const t = setTimeout(() => onCloseRef.current(), 4000);
     return () => clearTimeout(t);
-  }, [toast, onClose]);
+  }, [toast]);
 
   if (!toast) return null;
   return (
