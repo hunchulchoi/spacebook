@@ -49,11 +49,11 @@ note/tooShort` 하나의 상태 그래프로 요약·요금·가용성이 모두
 
 ## 검증
 
-- `tests/booking-no-reload.test.tsx` (jsdom, 13건):
+- `tests/booking-no-reload.test.tsx` (jsdom, 14건):
   pagehide/unload/beforeunload 미발생 + History API만으로 URL 갱신,
   실제 `history.back()` 복원(드래그 커밋 포함), popstate 복구 안내,
   공유 링크 하이드레이션, 2시간 미만 복원 차단, 패키지 모드 복원,
-  refresh 인플레이스 패치·aria-busy·토스트·dedupe·무음 실패
+  refresh 인플레이스 패치·aria-busy·토스트·dedupe·무음 실패·자정 rollover
 - `tests/availability-route.test.ts` (3건): uuid 가드 404, 응답
   shape/`no-store`, 미지 룸 빈 목록
 - 라이브 계측 (`scripts/screenshot-m26.ts`, headless chromium):
