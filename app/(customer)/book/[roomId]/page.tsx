@@ -50,6 +50,7 @@ export default async function RoomBookingPage({
     .select({
       start: schema.slotBookings.startAt,
       end: schema.slotBookings.endAt,
+      status: schema.slotBookings.status,
     })
     .from(schema.slotBookings)
     .where(
@@ -71,9 +72,11 @@ export default async function RoomBookingPage({
       openHour={branch?.openHour ?? 9}
       closeHour={branch?.closeHour ?? 22}
       dayStartsUtcMs={[d0, d1]}
+      bufferMinutes={room.bufferMinutes}
       bookings={bookings.map((b) => ({
         start: b.start.toISOString(),
         end: b.end.toISOString(),
+        status: b.status,
       }))}
     />
   );

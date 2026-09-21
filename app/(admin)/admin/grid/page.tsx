@@ -63,6 +63,9 @@ export default async function AdminGridPage({
       partySize: schema.slotBookings.partySize,
       totalPrice: schema.slotBookings.totalPrice,
       customerName: schema.customers.name,
+      blockReason: schema.slotBookings.blockReason,
+      updatedBy: schema.slotBookings.updatedBy,
+      updatedAt: schema.slotBookings.updatedAt,
     })
     .from(schema.slotBookings)
     .leftJoin(
@@ -117,6 +120,7 @@ export default async function AdminGridPage({
           capacity: r.capacity,
           hourlyPrice: r.hourlyPrice,
           extraPersonFeeHourly: r.extraPersonFeeHourly,
+          bufferMinutes: r.bufferMinutes,
         }))}
         bookings={bookings.map((b) => ({
           id: b.id,
@@ -127,6 +131,9 @@ export default async function AdminGridPage({
           partySize: b.partySize,
           totalPrice: b.totalPrice,
           customerName: b.customerName,
+          blockReason: b.blockReason,
+          updatedBy: b.updatedBy,
+          updatedAt: b.updatedAt?.toISOString() ?? null,
         }))}
         dayStartUtcMs={dayStart}
         dayLabel={dayLabel}

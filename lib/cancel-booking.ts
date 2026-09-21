@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { refundRate } from "@/lib/refund";
 import { DEPOSIT_KRW } from "@/lib/pricing";
+import { lockRoom } from "@/lib/buffer";
 
 export type CancelResult =
   | { ok: true; bookingId: string; refundRate: number; refundAmount: number }
@@ -33,6 +34,9 @@ export async function cancelBooking(
     if (!bk || bk.status === "cancelled") {
       return { ok: false, code: "not_found" };
     }
+    // join the per-room writer queue so a cancel can't interleave with
+    // emergencyBlock's gap computation or a buffered create/move
+    await lockRoom(tx, bk.roomId);
     if (bk.endAt.getTime() <= now.getTime()) {
       return { ok: false, code: "ended" };
     }

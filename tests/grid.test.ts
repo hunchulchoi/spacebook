@@ -141,4 +141,31 @@ describe("buildDayGrid", () => {
     });
     expect(grid[0].cells[5].status).toBe("blocked");
   });
+
+  it("bufferMinutes marks the cleaning tail after a booking", () => {
+    const grid = buildDayGrid({
+      rooms: [{ ...roomA, bufferMinutes: 30 }],
+      bookings: [bk("room-a", 10, 11)], // 10:00–11:00 + 30min buffer
+      openHour: 9,
+      closeHour: 14,
+      dayStartUtcMs: day0,
+      stepMin: 30,
+    });
+    const a = grid[0];
+    expect(a.cells[2].status).toBe("confirmed"); // 10:00
+    expect(a.cells[4].status).toBe("buffer"); // 11:00–11:30
+    expect(a.cells[5].status).toBe("available"); // 11:30
+  });
+
+  it("blocked rows do not get a buffer tail", () => {
+    const grid = buildDayGrid({
+      rooms: [{ ...roomA, bufferMinutes: 30 }],
+      bookings: [bk("room-a", 10, 11, "blocked")],
+      openHour: 9,
+      closeHour: 14,
+      dayStartUtcMs: day0,
+      stepMin: 30,
+    });
+    expect(grid[0].cells[4].status).toBe("available"); // 11:00
+  });
 });

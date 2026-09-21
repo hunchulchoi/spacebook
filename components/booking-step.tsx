@@ -103,7 +103,9 @@ export interface BookingStepProps {
   /** UTC ms of KST-midnight for today and tomorrow */
   dayStartsUtcMs: [number, number];
   /** bookings overlapping the two days (already filtered to this room) */
-  bookings: { start: string; end: string }[];
+  bookings: { start: string; end: string; status: string }[];
+  /** cleaning buffer after each booking — chips in the tail are taken */
+  bufferMinutes?: number;
   /** injectable for tests; default Date.now() */
   nowMs?: number;
 }
@@ -118,6 +120,7 @@ export function BookingStep({
   closeHour,
   dayStartsUtcMs,
   bookings,
+  bufferMinutes = 0,
   nowMs,
 }: BookingStepProps) {
   const [mode, setMode] = useState<Mode>("hourly");
@@ -146,13 +149,21 @@ export function BookingStep({
   const now = nowMs ?? Date.now();
 
   const dayStart = dayStartsUtcMs[dayIdx];
+  // live bookings hold the room for bufferMinutes after checkout, and
+  // symmetrically require bufferMinutes of clearance BEFORE them —
+  // a chip inside [start-buf, start) can never be part of a valid
+  // selection (its end+buf would hit the next booking). Blocks occupy
+  // only their own range.
   const bookedIntervals = useMemo<Interval[]>(
     () =>
-      bookings.map((b) => ({
-        start: new Date(b.start),
-        end: new Date(b.end),
-      })),
-    [bookings],
+      bookings.map((b) => {
+        const pad = (b.status === "blocked" ? 0 : bufferMinutes) * 60_000;
+        return {
+          start: new Date(new Date(b.start).getTime() - pad),
+          end: new Date(new Date(b.end).getTime() + pad),
+        };
+      }),
+    [bookings, bufferMinutes],
   );
 
   const slots = useMemo(
@@ -400,6 +411,11 @@ export function BookingStep({
               (30분 단위 · 드래그/연속 선택 · 최소 2시간)
             </span>
           </p>
+          {bufferMinutes > 0 && (
+            <p className="mb-2 text-[12px] text-muted">
+              각 예약 후 {bufferMinutes}분 청소 버퍼가 적용됩니다
+            </p>
+          )}
           <div
             className="flex gap-1.5 overflow-x-auto pb-1 select-none"
             role="group"

@@ -49,6 +49,8 @@ export const rooms = pgTable(
       .default(5000),
     /** MinIO object URL — binaries live in S3, never Postgres */
     photoUrl: text("photo_url"),
+    /** Cleaning turnaround buffer after each booking — 0/15/30 min. */
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
     amenities: text("amenities").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -59,6 +61,10 @@ export const rooms = pgTable(
     // composite target for slot_bookings(branch_id, room_id) FK —
     // guarantees a booking's branch matches its room's branch.
     unique("rooms_branch_id_id_uq").on(t.branchId, t.id),
+    check(
+      "rooms_buffer_minutes_valid",
+      sql`${t.bufferMinutes} IN (0, 15, 30)`,
+    ),
   ],
 );
 
@@ -128,6 +134,10 @@ export const slotBookings = pgTable(
     /** refund tier (0/50/100) + amount applied at cancellation */
     refundRate: integer("refund_rate"),
     refundAmount: integer("refund_amount"),
+    /** operator note for status='blocked' rows (emergency block reason) */
+    blockReason: text("block_reason"),
+    /** shared id for one emergency-block batch — undo is scoped to it */
+    blockBatchId: uuid("block_batch_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

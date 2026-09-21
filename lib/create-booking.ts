@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { feeBreakdown, matchesPackageInterval } from "@/lib/pricing";
 import { ensureAccessPass } from "@/lib/access-pass";
+import { lockRoom, findBufferConflict } from "@/lib/buffer";
 import type { PackageKey } from "@/lib/slots";
 import {
   validateCheckout,
@@ -51,6 +52,7 @@ export async function createBooking(
       capacity: schema.rooms.capacity,
       hourlyPrice: schema.rooms.hourlyPrice,
       extraPersonFeeHourly: schema.rooms.extraPersonFeeHourly,
+      bufferMinutes: schema.rooms.bufferMinutes,
     })
     .from(schema.rooms)
     .where(eq(schema.rooms.id, input.roomId))
@@ -62,7 +64,8 @@ export async function createBooking(
       errors: { time: "존재하지 않는 룸입니다" },
     };
   }
-  const { branchId, capacity, hourlyPrice, extraPersonFeeHourly } = room[0];
+  const { branchId, capacity, hourlyPrice, extraPersonFeeHourly, bufferMinutes } =
+    room[0];
   if (input.partySize > capacity) {
     return {
       ok: false,
@@ -104,6 +107,10 @@ export async function createBooking(
 
   try {
     return await db.transaction(async (tx) => {
+      // per-room write lock: serializes create/move/emergency-block so
+      // the app-level buffer check below can't race another insert
+      await lockRoom(tx, input.roomId);
+
       // idempotent replay first: same key returns the original booking
       // without creating an orphan customer
       const replay = await tx
@@ -112,6 +119,29 @@ export async function createBooking(
         .where(eq(schema.slotBookings.idempotencyKey, input.idempotencyKey))
         .limit(1);
       if (replay[0]) return { ok: true, bookingId: replay[0].id };
+
+      // cleaning buffer — a live booking holds the room for
+      // bufferMinutes after checkout (issue #24). Re-read under the
+      // lock: the outer select could be stale if an admin changed the
+      // buffer between validation and this transaction.
+      const [freshRoom] = await tx
+        .select({ bufferMinutes: schema.rooms.bufferMinutes })
+        .from(schema.rooms)
+        .where(eq(schema.rooms.id, input.roomId))
+        .limit(1);
+      const bufferMin = freshRoom?.bufferMinutes ?? bufferMinutes;
+      if (
+        bufferMin > 0 &&
+        (await findBufferConflict(
+          tx,
+          input.roomId,
+          start.getTime(),
+          end.getTime(),
+          bufferMin,
+        ))
+      ) {
+        return { ok: false, code: "conflict" };
+      }
 
       // upsert customer by unique phone — onConflictDoUpdate takes a row
       // lock, so concurrent same-phone checkouts serialize here instead of

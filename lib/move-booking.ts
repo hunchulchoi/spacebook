@@ -1,6 +1,7 @@
 import { eq, ne, and, lt, gt } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { feeBreakdown } from "@/lib/pricing";
+import { lockRoom, findBufferConflict } from "@/lib/buffer";
 
 export type MoveResult =
   | { ok: true; bookingId: string; totalPrice: number }
@@ -55,11 +56,14 @@ export async function moveBooking(
         return { ok: false, code: "not_found" };
       }
 
+      await lockRoom(tx, bk.roomId);
+
       const [room] = await tx
         .select({
           hourlyPrice: schema.rooms.hourlyPrice,
           extraPersonFeeHourly: schema.rooms.extraPersonFeeHourly,
           capacity: schema.rooms.capacity,
+          bufferMinutes: schema.rooms.bufferMinutes,
           openHour: schema.branches.openHour,
           closeHour: schema.branches.closeHour,
         })
@@ -99,6 +103,24 @@ export async function moveBooking(
         )
         .limit(1);
       if (overlap.length > 0) return { ok: false, code: "conflict" };
+
+      // cleaning buffer — the moved booking must keep bufferMinutes of
+      // clearance from adjacent live bookings (skip for block rows,
+      // which carry no buffer semantics)
+      if (
+        bk.status !== "blocked" &&
+        room.bufferMinutes > 0 &&
+        (await findBufferConflict(
+          tx,
+          bk.roomId,
+          s,
+          e,
+          room.bufferMinutes,
+          bk.id,
+        ))
+      ) {
+        return { ok: false, code: "conflict" };
+      }
 
       // Same fee model as checkout — stored totalPrice is the paid
       // total. Admin moves always reprice hourly: a moved/resize

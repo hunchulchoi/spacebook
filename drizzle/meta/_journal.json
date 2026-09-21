@@ -85,6 +85,20 @@
       "when": 1789989830631,
       "tag": "0011_access_passes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1789993718675,
+      "tag": "0012_cleaning_buffer",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1789996505260,
+      "tag": "0013_block_batch",
+      "breakpoints": true
     }
   ]
 }

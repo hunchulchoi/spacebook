@@ -1,6 +1,6 @@
 import type { BookingStatus } from "@/db/schema";
 
-export type CellStatus = "available" | BookingStatus;
+export type CellStatus = "available" | "buffer" | BookingStatus;
 
 export interface GridBooking {
   id: string;
@@ -11,6 +11,10 @@ export interface GridBooking {
   partySize: number;
   totalPrice: number;
   customerName?: string | null;
+  /** audit trail for status='blocked' (issue #24) */
+  blockReason?: string | null;
+  updatedBy?: string | null;
+  updatedAt?: Date | null;
 }
 
 export interface GridCell {
@@ -24,11 +28,14 @@ export interface GridCell {
  *  same order as the room-list availability badge */
 const PRIORITY: BookingStatus[] = ["blocked", "in_use", "confirmed"];
 
-/** Status of one cell — cancelled/unknown statuses are ignored. */
+/** Status of one cell — cancelled/unknown statuses are ignored. Cells
+ *  in a booking's cleaning-buffer tail ([end, end+buffer)) show as
+ *  "buffer" when no booking occupies them. */
 export function cellStatus(
   cellStartMs: number,
   cellEndMs: number,
   bookings: GridBooking[],
+  bufferMin = 0,
 ): GridCell {
   const hit = bookings
     .filter(
@@ -40,12 +47,22 @@ export function cellStatus(
     .sort(
       (a, b) => PRIORITY.indexOf(a.status) - PRIORITY.indexOf(b.status),
     )[0];
-  return {
-    startMs: cellStartMs,
-    endMs: cellEndMs,
-    status: hit?.status ?? "available",
-    booking: hit,
-  };
+  if (hit) {
+    return { startMs: cellStartMs, endMs: cellEndMs, status: hit.status, booking: hit };
+  }
+  if (bufferMin > 0) {
+    const pad = bufferMin * 60_000;
+    const buffered = bookings.some(
+      (b) =>
+        (b.status === "confirmed" || b.status === "in_use") &&
+        b.end.getTime() + pad > cellStartMs &&
+        b.end.getTime() <= cellEndMs,
+    );
+    if (buffered) {
+      return { startMs: cellStartMs, endMs: cellEndMs, status: "buffer" };
+    }
+  }
+  return { startMs: cellStartMs, endMs: cellEndMs, status: "available" };
 }
 
 export interface GridRow {
@@ -53,6 +70,7 @@ export interface GridRow {
   roomName: string;
   capacity: number;
   hourlyPrice: number;
+  bufferMinutes: number;
   cells: GridCell[];
 }
 
@@ -65,7 +83,13 @@ export function buildDayGrid({
   dayStartUtcMs,
   stepMin = 60,
 }: {
-  rooms: { id: string; name: string; capacity: number; hourlyPrice?: number }[];
+  rooms: {
+    id: string;
+    name: string;
+    capacity: number;
+    hourlyPrice?: number;
+    bufferMinutes?: number;
+  }[];
   bookings: GridBooking[];
   openHour: number;
   closeHour: number;
@@ -75,19 +99,21 @@ export function buildDayGrid({
   const step = stepMin * 60_000;
   return rooms.map((room) => {
     const roomBookings = bookings.filter((b) => b.roomId === room.id);
+    const bufferMin = room.bufferMinutes ?? 0;
     const cells: GridCell[] = [];
     for (
       let t = dayStartUtcMs + openHour * 3600_000;
       t < dayStartUtcMs + closeHour * 3600_000;
       t += step
     ) {
-      cells.push(cellStatus(t, Math.min(t + step, dayStartUtcMs + closeHour * 3600_000), roomBookings));
+      cells.push(cellStatus(t, Math.min(t + step, dayStartUtcMs + closeHour * 3600_000), roomBookings, bufferMin));
     }
     return {
       roomId: room.id,
       roomName: room.name,
       capacity: room.capacity,
       hourlyPrice: room.hourlyPrice ?? 0,
+      bufferMinutes: bufferMin,
       cells,
     };
   });

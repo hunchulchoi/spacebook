@@ -1,0 +1,1 @@
+ALTER TABLE "slot_bookings" ADD COLUMN "block_batch_id" uuid;

@@ -17,7 +17,7 @@ const props = {
   dayStartsUtcMs: [d0, d1] as [number, number],
   bookings: [
     // KST 10:00–11:00 = UTC 01:00–02:00 on the day
-    { start: new Date(d0 + 10 * H).toISOString(), end: new Date(d0 + 11 * H).toISOString() },
+    { start: new Date(d0 + 10 * H).toISOString(), end: new Date(d0 + 11 * H).toISOString(), status: "confirmed" },
   ],
 };
 
@@ -68,6 +68,7 @@ describe("BookingStep", () => {
           {
             start: new Date(d0 + 12 * H).toISOString(),
             end: new Date(d0 + 13 * H).toISOString(),
+            status: "confirmed",
           },
         ],
       }),
@@ -77,6 +78,55 @@ describe("BookingStep", () => {
       /<button[^>]*>([^<]*Day 패키지[^<]*)<\/button>/,
     );
     expect(dayBtn?.[0]).toContain("disabled");
+  });
+
+  it("bufferMinutes marks the cleaning tail chips taken + shows note", () => {
+    const buffered = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        bufferMinutes: 30,
+        bookings: [
+          {
+            start: new Date(d0 + 10 * H).toISOString(),
+            end: new Date(d0 + 11 * H).toISOString(),
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    expect(buffered).toContain("30분 청소 버퍼가 적용됩니다");
+    // booking 10:00–11:00 ± 30min buffer → 09:30 lead-in + 10:00,10:30
+    // + 11:00 tail all disabled (symmetric with the server check)
+    const chips = buffered.match(/data-chip-idx/g)?.length ?? 0;
+    expect(chips).toBeGreaterThan(0);
+    const disabled = buffered.match(/disabled/g)?.length ?? 0;
+    expect(disabled).toBeGreaterThanOrEqual(4);
+  });
+
+  it("buffer lead-in: the chip just before a booking is also taken", () => {
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        bufferMinutes: 30,
+        bookings: [
+          {
+            start: new Date(d0 + 10 * H).toISOString(),
+            end: new Date(d0 + 11 * H).toISOString(),
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    const chip = (label: string) =>
+      h.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+    // any booking covering 09:30–10:00 would end at ≥10:00, leaving
+    // <30min before the 10:00 booking — so the chip itself is unusable
+    expect(chip("09:30")).toContain("disabled");
+    // 09:00 stays selectable (a booking can end by 09:30)
+    expect(chip("09:00")).not.toContain("disabled");
+    // tail chip after the booking
+    expect(chip("11:00")).toContain("disabled");
+    expect(chip("11:30")).not.toContain("disabled");
   });
 
   it("keeps package enabled when no overlap", () => {

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@/db";
+import { lockRoom } from "@/lib/buffer";
 
 export type AdminSlotResult =
   | { ok: true; bookingId: string }
@@ -43,17 +44,22 @@ export async function blockSlot(
   if (!room) return { ok: false, code: "invalid" };
 
   try {
-    const [row] = await db
-      .insert(schema.slotBookings)
-      .values({
-        branchId: room.branchId,
-        roomId: input.roomId,
-        startAt: input.startAt,
-        endAt: input.endAt,
-        status: "blocked",
-      })
-      .returning({ id: schema.slotBookings.id });
-    return { ok: true, bookingId: row.id };
+    // serialize with emergencyBlock/createBooking so a concurrent block
+    // can't slip into a gap after it was computed
+    return await db.transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const [row] = await tx
+        .insert(schema.slotBookings)
+        .values({
+          branchId: room.branchId,
+          roomId: input.roomId,
+          startAt: input.startAt,
+          endAt: input.endAt,
+          status: "blocked",
+        })
+        .returning({ id: schema.slotBookings.id });
+      return { ok: true, bookingId: row.id } as const;
+    });
   } catch (e) {
     if (pgCode(e) === "23P01") return { ok: false, code: "conflict" };
     throw e;

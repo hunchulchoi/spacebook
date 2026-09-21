@@ -2,6 +2,11 @@
 
 import { createDb } from "@/db";
 import { blockSlot } from "@/lib/admin-slot";
+import {
+  setRoomBuffer,
+  emergencyBlock,
+  unblockBatch,
+} from "@/lib/buffer";
 import { moveBooking } from "@/lib/move-booking";
 import { cancelBooking } from "@/lib/cancel-booking";
 import { createBooking } from "@/lib/create-booking";
@@ -114,4 +119,74 @@ export async function createBlock(input: {
     };
   }
   return { ok: true };
+}
+
+/** Per-room cleaning buffer: 0 / 15 / 30 minutes after each booking. */
+export async function setRoomBufferAction(input: {
+  roomId: string;
+  minutes: number;
+}): Promise<
+  | { ok: true; affected: { start: number; end: number }[] }
+  | { ok: false; message: string }
+> {
+  try {
+    const res = await setRoomBuffer(createDb(), input);
+    return res.ok
+      ? { ok: true, affected: res.affected ?? [] }
+      : { ok: false, message: "버퍼는 0/15/30분만 가능합니다" };
+  } catch {
+    return { ok: false, message: "일시적인 오류가 발생했습니다" };
+  }
+}
+
+/** One-click emergency block: fill today's free gaps until close. */
+export async function emergencyBlockAction(input: {
+  roomId: string;
+  reason?: string;
+}): Promise<
+  | {
+      ok: true;
+      batchId: string;
+      blockedIds: string[];
+      gaps: { start: number; end: number }[];
+      kept: { start: number; end: number }[];
+    }
+  | { ok: false; message: string }
+> {
+  try {
+    const res = await emergencyBlock(createDb(), {
+      roomId: input.roomId,
+      reason: input.reason,
+      actor: "admin",
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        message:
+          res.code === "empty"
+            ? "오늘 남은 영업 시간이 없습니다"
+            : res.code === "conflict"
+              ? "다른 작업과 충돌했습니다 — 다시 시도해주세요"
+              : "차단할 수 없습니다",
+      };
+    }
+    return res;
+  } catch {
+    return { ok: false, message: "일시적인 오류가 발생했습니다" };
+  }
+}
+
+/** Undo an emergency block batch — scoped to the batch's own id. */
+export async function unblockBatchAction(input: {
+  batchId: string;
+}): Promise<{ ok: true; count: number } | { ok: false; message: string }> {
+  try {
+    const res = await unblockBatch(createDb(), {
+      batchId: input.batchId,
+      actor: "admin",
+    });
+    return res.ok ? res : { ok: false, message: "해제할 차단이 없습니다" };
+  } catch {
+    return { ok: false, message: "일시적인 오류가 발생했습니다" };
+  }
 }

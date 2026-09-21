@@ -10,6 +10,7 @@ import {
   overlapsAny,
 } from "@/lib/drag";
 import { AdminCreateModal } from "@/components/admin-create-modal";
+import { EmergencyBlockModal } from "@/components/admin-emergency-block";
 import { RefundGauge } from "@/components/refund-gauge";
 import { pushToast } from "@/lib/toast-store";
 import { Dedupe } from "@/lib/dedupe";
@@ -28,6 +29,7 @@ import {
 import {
   moveBookingAction,
   cancelBookingAction,
+  setRoomBufferAction,
 } from "@/app/(admin)/admin/grid/actions";
 import type { BookingStatus } from "@/db/schema";
 
@@ -37,6 +39,7 @@ const STATUS_CLS: Record<GridCell["status"], string> = {
   confirmed: "border-slot-booked-border bg-slot-booked-bg text-slot-booked-ink",
   in_use: "border-slot-inuse-border bg-slot-inuse-bg text-slot-inuse-ink",
   blocked: "border-slot-blocked-bg text-slot-blocked-ink bg-slot-blocked-bg",
+  buffer: "border-dashed border-slot-buffer-ink bg-slot-buffer-bg text-slot-buffer-ink",
   cancelled: "border-border bg-canvas text-muted",
 };
 
@@ -45,6 +48,7 @@ const STATUS_LABEL: Record<GridCell["status"], string> = {
   confirmed: "예약됨",
   in_use: "이용 중",
   blocked: "차단됨",
+  buffer: "청소 버퍼",
   cancelled: "취소됨",
 };
 
@@ -56,10 +60,12 @@ export interface AdminDayGridProps {
     capacity: number;
     hourlyPrice: number;
     extraPersonFeeHourly?: number;
+    bufferMinutes?: number;
   }[];
-  bookings: (Omit<GridBooking, "start" | "end"> & {
+  bookings: (Omit<GridBooking, "start" | "end" | "updatedAt"> & {
     start: string;
     end: string;
+    updatedAt?: string | null;
   })[];
   dayStartUtcMs: number;
   dayLabel: string;
@@ -139,6 +145,10 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     extraFeePerHour?: number;
   } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
+  const [emgRoom, setEmgRoom] = useState<{
+    roomId: string;
+    roomName: string;
+  } | null>(null);
   const [notifPerm, setNotifPerm] = useState<string>("unsupported");
   const [permRequested, setPermRequested] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -215,11 +225,15 @@ export function AdminDayGrid(props: AdminDayGridProps) {
 
   const dayOpenMs = dayStartUtcMs + openHour * 3600_000;
   const dayCloseMs = dayStartUtcMs + closeHour * 3600_000;
+  // 긴급 차단은 "지금~오늘 마감"만 커버 — 오늘 보기에서만 노출
+  const isToday =
+    dayStartUtcMs <= Date.now() && Date.now() < dayStartUtcMs + 24 * 3600_000;
 
   const bookingsDated = bookings.map((b) => ({
     ...b,
     start: new Date(b.start),
     end: new Date(b.end),
+    updatedAt: b.updatedAt ? new Date(b.updatedAt) : null,
   }));
 
   const rows = buildDayGrid({
@@ -338,7 +352,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
 
   // esc closes any open overlay / cancels drag
   useEffect(() => {
-    if (!selected && !createAt && !confirmMove && !cancelTarget && !drag)
+    if (!selected && !createAt && !confirmMove && !cancelTarget && !drag && !emgRoom)
       return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !pending) {
@@ -346,13 +360,14 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         setCreateAt(null);
         setConfirmMove(null);
         setCancelTarget(null);
+        setEmgRoom(null);
         setDrag(null);
         setHoverMs(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, createAt, confirmMove, cancelTarget, drag, pending]);
+  }, [selected, createAt, confirmMove, cancelTarget, drag, emgRoom, pending]);
 
   const pv = drag ? previewFor(drag, hoverMs) : null;
   const pvConflict =
@@ -418,7 +433,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       </div>
 
       <div className="mb-3 flex flex-wrap gap-3 text-[12px] text-muted">
-        {(["available", "confirmed", "in_use", "blocked"] as const).map((s) => (
+        {(["available", "confirmed", "in_use", "buffer", "blocked"] as const).map((s) => (
           <span key={s} className="flex items-center gap-1.5">
             <span
               className={`inline-block h-3 w-3 rounded-sm border ${STATUS_CLS[s]}`}
@@ -464,6 +479,67 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   <span className="block text-[11px] font-normal text-muted">
                     최대 {row.capacity}명
                   </span>
+                  <label className="mt-1 flex items-center gap-1 text-[11px] font-normal text-muted">
+                    버퍼
+                    <select
+                      aria-label={`${row.roomName} 청소 버퍼`}
+                      value={row.bufferMinutes}
+                      disabled={pending}
+                      onChange={(e) => {
+                        const minutes = Number(e.target.value);
+                        startTransition(async () => {
+                          const res = await setRoomBufferAction({
+                            roomId: row.roomId,
+                            minutes,
+                          });
+                          if (res.ok) {
+                            router.refresh();
+                            const affectedMsg =
+                              res.affected.length > 0
+                                ? ` — 기존 인접 예약 ${res.affected.length}곳(${res.affected
+                                    .slice(0, 3)
+                                    .map(
+                                      (a) =>
+                                        `${fmtHM(a.start)}–${fmtHM(a.end)}`,
+                                    )
+                                    .join(", ")}${
+                                    res.affected.length > 3 ? " 외" : ""
+                                  })은 유지되지만 새 버퍼와 충돌합니다`
+                                : "";
+                            setToast({
+                              kind:
+                                res.affected.length > 0 ? "error" : "info",
+                              message:
+                                minutes > 0
+                                  ? `청소 버퍼 ${minutes}분 적용${affectedMsg || " — 기존 예약은 유지되고 이후 예약부터 적용됩니다"}`
+                                  : "청소 버퍼를 해제했습니다",
+                            });
+                          } else {
+                            setToast({ kind: "error", message: res.message });
+                          }
+                        });
+                      }}
+                      className="rounded-chip border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                    >
+                      <option value={0}>없음</option>
+                      <option value={15}>15분</option>
+                      <option value={30}>30분</option>
+                    </select>
+                  </label>
+                  {isToday && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEmgRoom({
+                          roomId: row.roomId,
+                          roomName: row.roomName,
+                        })
+                      }
+                      className="mt-1 rounded-chip border border-slot-conflict-border bg-slot-conflict-bg px-2 py-1 text-[11px] font-medium text-slot-conflict-ink"
+                    >
+                      긴급 차단
+                    </button>
+                  )}
                 </th>
                 {row.cells.map((cell) => {
                   const ghost = cellInPreview(row, cell);
@@ -512,6 +588,11 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                           if (cell.booking) {
                             setCreateAt(null);
                             setSelected(cell.booking);
+                          } else if (cell.status === "buffer") {
+                            setToast({
+                              kind: "info",
+                              message: `${fmtHM(cell.startMs)}–${fmtHM(cell.endMs)}은 직전 예약의 청소 버퍼입니다`,
+                            });
                           } else {
                             setSelected(null);
                             setCreateAt({
@@ -534,7 +615,9 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                           ? cell.status === "blocked"
                             ? "차단"
                             : `${cell.booking.partySize}명`
-                          : ""}
+                          : cell.status === "buffer"
+                            ? "청소"
+                            : ""}
                       </button>
                     </td>
                   );
@@ -602,6 +685,28 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   {selected.id.slice(0, 8)}
                 </dd>
               </div>
+              {selected.status === "blocked" && (
+                <>
+                  {selected.blockReason && (
+                    <div className="flex justify-between">
+                      <dt className="text-muted">차단 사유</dt>
+                      <dd className="font-medium text-ink">
+                        {selected.blockReason}
+                      </dd>
+                    </div>
+                  )}
+                  {(selected.updatedBy || selected.updatedAt) && (
+                    <div className="flex justify-between">
+                      <dt className="text-muted">기록</dt>
+                      <dd className="text-[12px] text-muted">
+                        {selected.updatedBy ?? "admin"}
+                        {selected.updatedAt &&
+                          ` · ${fmtMD(selected.updatedAt.getTime())} ${fmtHM(selected.updatedAt.getTime())}`}
+                      </dd>
+                    </div>
+                  )}
+                </>
+              )}
               {selected.status === "confirmed" &&
                 (() => {
                   const r = refundRate(
@@ -663,6 +768,21 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             dayEndMs={dayCloseMs}
             capacity={createAt.capacity}
             onClose={() => setCreateAt(null)}
+          />
+        </>
+      )}
+
+      {emgRoom && (
+        <>
+          <div
+            aria-hidden
+            onClick={() => setEmgRoom(null)}
+            className="fixed inset-0 z-30 bg-ink/30"
+          />
+          <EmergencyBlockModal
+            roomId={emgRoom.roomId}
+            roomName={emgRoom.roomName}
+            onClose={() => setEmgRoom(null)}
           />
         </>
       )}
