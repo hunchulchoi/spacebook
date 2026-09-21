@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   parseLedgerCsv,
   reconcile,
@@ -65,6 +68,50 @@ L-x,강남,A룸,홍,2030-06-01 12:00,2030-06-01 10:00,10000\n`,
     );
     expect(errors.length).toBe(1);
   });
+
+  it("empty file and header-only file produce errors, not an empty ledger", () => {
+    expect(parseLedgerCsv("").errors).toContain("empty file");
+    const { rows, errors } = parseLedgerCsv(
+      "legacy_id,branch,room,guest,start,end,amount\n",
+    );
+    expect(rows).toEqual([]);
+    expect(errors).toContain("no data rows");
+  });
+
+  it("flags unterminated quoted fields", () => {
+    const { errors } = parseLedgerCsv(
+      `legacy_id,branch,room,guest,start,end,amount
+L-1,강남,A룸,"홍길동,2030-06-01 10:00,2030-06-01 12:00,30000\n`,
+    );
+    expect(errors).toContain("unterminated quoted field");
+  });
+
+  it("rejects rows with more fields than the header", () => {
+    const { rows, errors } = parseLedgerCsv(
+      `legacy_id,branch,room,guest,start,end,amount
+L-1,강남,A룸,홍,2030-06-01 10:00,2030-06-01 12:00,30000,extra\n`,
+    );
+    expect(rows.length).toBe(0);
+    expect(errors.length).toBe(1);
+    expect(errors[0]).toContain("expected 7 fields");
+  });
+
+  it("accepts thousand-separated amounts like \"30,000\"", () => {
+    const { rows, errors } = parseLedgerCsv(
+      `legacy_id,branch,room,guest,start,end,amount
+L-1,강남,A룸,홍,2030-06-01 10:00,2030-06-01 12:00,"30,000"\n`,
+    );
+    expect(errors).toEqual([]);
+    expect(rows[0].amount).toBe(30000);
+  });
+
+  it("rejects nonexistent KST wall times at minute precision", () => {
+    const { errors } = parseLedgerCsv(
+      `legacy_id,branch,room,guest,start,end,amount
+L-1,강남,A룸,홍,2030-06-01 10:99,2030-06-01 12:00,30000\n`,
+    );
+    expect(errors.length).toBe(1);
+  });
 });
 
 describe("ledgerKey", () => {
@@ -95,6 +142,8 @@ describe("reconcile", () => {
     ];
     const r = reconcile(legacy, current);
     expect(r.matched).toBe(3);
+    expect(r.matchRate).toBe(1);
+    expect(r.clean).toBe(true);
     expect(r.missingInNew.length).toBe(0);
     expect(r.extraInNew.length).toBe(0);
     expect(r.legacyAmount).toBe(100000);
@@ -159,5 +208,99 @@ describe("reconcile", () => {
     const r = reconcile([legacy[0], dup], current);
     expect(r.matched).toBe(1);
     expect(r.missingInNew.map((m) => m.legacyId)).toEqual(["L-dup"]);
+  });
+
+  it("equal branch totals with different slots still report mismatch", () => {
+    // Same count + same amount, but one booking sits in a different room —
+    // totals offset and must NOT read as a clean 1:1 match.
+    const l2: LegacyRow = {
+      ...legacy[0],
+      legacyId: "L-alt",
+      room: "B룸",
+      start: new Date("2030-06-01T13:00:00+09:00"),
+      end: new Date("2030-06-01T15:00:00+09:00"),
+    };
+    const current = [
+      bk("강남", "A룸", "2030-06-01 10:00", "2030-06-01 12:00", 30000),
+      bk("강남", "C룸", "2030-06-01 16:00", "2030-06-01 18:00", 30000),
+    ];
+    const r = reconcile([legacy[0], l2], current);
+    const gangnam = r.byBranch.find((b) => b.branch === "강남")!;
+    expect(gangnam.legacyCount).toBe(2);
+    expect(gangnam.newCount).toBe(2);
+    expect(gangnam.legacyAmount).toBe(gangnam.newAmount);
+    expect(gangnam.status).toBe("mismatch");
+    expect(r.clean).toBe(false);
+  });
+
+  it("clean is false when extra bookings exist even at 100% match", () => {
+    const current = [
+      bk("강남", "A룸", "2030-06-01 10:00", "2030-06-01 12:00", 30000),
+      bk("강남", "Z룸", "2030-06-05 09:00", "2030-06-05 10:00", 5000),
+    ];
+    const r = reconcile([legacy[0]], current);
+    expect(r.matchRate).toBe(1);
+    expect(r.clean).toBe(false);
+  });
+});
+
+describe("real fixture (fixtures/legacy-ledger.csv)", () => {
+  const text = readFileSync(
+    path.join(process.cwd(), "fixtures", "legacy-ledger.csv"),
+    "utf-8",
+  );
+
+  it("loads the 100-row sample cleanly", () => {
+    const { rows, errors } = parseLedgerCsv(text);
+    expect(errors).toEqual([]);
+    expect(rows.length).toBe(100);
+    expect(new Set(rows.map((r) => r.legacyId)).size).toBe(100);
+    expect(new Set(rows.map(ledgerKey)).size).toBe(100); // no key collisions
+  });
+
+  it("self-reconciles: a DB mirroring the fixture is fully clean", () => {
+    const { rows } = parseLedgerCsv(text);
+    const current: BookingRow[] = rows.map((l) => ({
+      id: l.legacyId,
+      roomName: l.room,
+      branchName: l.branch,
+      startAt: l.start,
+      endAt: l.end,
+      guestName: l.guest,
+      status: "confirmed",
+      totalPrice: l.amount,
+    }));
+    const r = reconcile(rows, current);
+    expect(r.clean).toBe(true);
+    expect(r.matched).toBe(100);
+    expect(r.matchRate).toBe(1);
+    expect(r.amountDiff).toBe(0);
+    expect(r.byBranch.every((b) => b.status === "match")).toBe(true);
+  });
+});
+
+// --- DB-backed page render (skipped without DATABASE_URL) ---
+process.loadEnvFile?.();
+const runPage = process.env.DATABASE_URL ? describe : describe.skip;
+
+runPage("AdminMigrationPage (DB)", () => {
+  it("renders summary, per-branch table, and diff lists", async () => {
+    const { default: Page } = await import(
+      "@/app/(admin)/admin/migration/page"
+    );
+    const html = renderToStaticMarkup(await Page());
+    for (const s of [
+      "레거시 데이터 대사",
+      "레거시 원장",
+      "일치율",
+      "지점별 대사",
+      "신규 DB에 없는 원장 행",
+      "원장에 없는 신규 예약",
+    ]) {
+      expect(html).toContain(s);
+    }
+    // Warm Ops / UX constraints: no native dialogs, no raw palette classes.
+    expect(html).not.toMatch(/alert\(|confirm\(|prompt\(/);
+    expect(html).not.toMatch(/bg-(red|blue|green|purple|indigo)-\d/);
   });
 });

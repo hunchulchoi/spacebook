@@ -25,13 +25,15 @@ function parseKst(s: string): Date | null {
   return k.getUTCFullYear() === y &&
     k.getUTCMonth() === mo - 1 &&
     k.getUTCDate() === d &&
-    k.getUTCHours() === h
+    k.getUTCHours() === h &&
+    k.getUTCMinutes() === mi
     ? dt
     : null;
 }
 
-/** Minimal RFC 4180 tokenizer: quoted fields, "" escapes, CRLF. */
-function csvRecords(text: string): string[][] {
+/** Minimal RFC 4180 tokenizer: quoted fields, "" escapes, CRLF.
+ *  Returns rows plus a flag for an unterminated final quote. */
+function csvRecords(text: string): { records: string[][]; unclosed: boolean } {
   const rows: string[][] = [];
   let field = "";
   let row: string[] = [];
@@ -60,7 +62,7 @@ function csvRecords(text: string): string[][] {
     row.push(field);
     rows.push(row);
   }
-  return rows;
+  return { records: rows, unclosed: inQ };
 }
 
 const REQUIRED = [
@@ -81,8 +83,9 @@ export function parseLedgerCsv(text: string): {
   rows: LegacyRow[];
   errors: string[];
 } {
-  const records = csvRecords(text.replace(/^﻿/, ""));
+  const { records, unclosed } = csvRecords(text.replace(/^﻿/, ""));
   const errors: string[] = [];
+  if (unclosed) errors.push("unterminated quoted field");
   if (records.length === 0) return { rows: [], errors: ["empty file"] };
 
   const header = records[0].map((h) => h.trim());
@@ -99,18 +102,19 @@ export function parseLedgerCsv(text: string): {
     const r = records[i];
     if (r.length === 1 && r[0].trim() === "") continue; // blank line
     const id = at(r, "legacy_id") || `line-${i + 1}`;
-    if (r.length < REQUIRED.length) {
-      errors.push(`${id}: expected ${REQUIRED.length} fields, got ${r.length}`);
+    if (r.length !== header.length) {
+      errors.push(`${id}: expected ${header.length} fields, got ${r.length}`);
       continue;
     }
     const start = parseKst(at(r, "start"));
     const end = parseKst(at(r, "end"));
-    const amount = Number(at(r, "amount"));
+    const amountRaw = at(r, "amount").replace(/,/g, "");
+    const amount = Number(amountRaw);
     if (!start) errors.push(`${id}: bad start "${at(r, "start")}"`);
     else if (!end) errors.push(`${id}: bad end "${at(r, "end")}"`);
     else if (end.getTime() <= start.getTime())
       errors.push(`${id}: end must be after start`);
-    else if (!/^\d+$/.test(at(r, "amount")) || !Number.isSafeInteger(amount))
+    else if (!/^\d+$/.test(amountRaw) || !Number.isSafeInteger(amount))
       errors.push(`${id}: bad amount "${at(r, "amount")}"`);
     else {
       rows.push({
@@ -123,6 +127,9 @@ export function parseLedgerCsv(text: string): {
         amount,
       });
     }
+  }
+  if (rows.length === 0 && errors.length === 0) {
+    errors.push("no data rows");
   }
   return { rows, errors };
 }
@@ -171,7 +178,10 @@ export interface ReconResult {
   legacyAmount: number;
   newAmount: number;
   amountDiff: number;
+  /** legacy rows matched / legacy rows */
   matchRate: number;
+  /** true only when both sides agree 1:1 — extras still flag dirty */
+  clean: boolean;
   byBranch: BranchRecon[];
 }
 
@@ -212,22 +222,32 @@ export function reconcile(
     ...legacy.map((l) => l.branch),
     ...current.map((b) => b.branchName),
   ]);
+  // Per-branch verdict comes from the actual 1:1 diff, not just
+  // totals — offsetting count/amount differences must not look clean.
+  const missingByBranch = new Map<string, number>();
+  for (const l of missingInNew) {
+    missingByBranch.set(l.branch, (missingByBranch.get(l.branch) ?? 0) + 1);
+  }
+  const extraByBranch = new Map<string, number>();
+  for (const b of extraInNew) {
+    extraByBranch.set(b.branchName, (extraByBranch.get(b.branchName) ?? 0) + 1);
+  }
   const byBranch: BranchRecon[] = [...branchNames].sort().map((branch) => {
     const lRows = legacy.filter((l) => l.branch === branch);
     const nRows = current.filter((b) => b.branchName === branch);
-    const la = sum(lRows);
-    const na = sum(nRows);
+    const dirty =
+      (missingByBranch.get(branch) ?? 0) + (extraByBranch.get(branch) ?? 0) > 0;
     return {
       branch,
       legacyCount: lRows.length,
       newCount: nRows.length,
-      legacyAmount: la,
-      newAmount: na,
-      status:
-        lRows.length === nRows.length && la === na ? "match" : "mismatch",
+      legacyAmount: sum(lRows),
+      newAmount: sum(nRows),
+      status: dirty ? "mismatch" : "match",
     };
   });
 
+  const clean = missingInNew.length === 0 && extraInNew.length === 0;
   return {
     legacyCount: legacy.length,
     newCount: current.length,
@@ -238,6 +258,7 @@ export function reconcile(
     newAmount,
     amountDiff: legacyAmount - newAmount,
     matchRate: legacy.length ? matched / legacy.length : 0,
+    clean,
     byBranch,
   };
 }
