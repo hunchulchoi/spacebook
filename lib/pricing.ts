@@ -70,6 +70,24 @@ export function feeBreakdown(input: {
   };
 }
 
+/**
+ * Marginal 1h extension charge (issue #25) — same per-hour model as
+ * feeBreakdown (base headcount = min(4, capacity), per-person extra fee),
+ * but no deposit re-charge: the existing deposit already covers the stay.
+ */
+export function extensionFee(input: {
+  hourlyPrice: number;
+  extraPersonFeeHourly?: number | null;
+  partySize?: number;
+  capacity?: number;
+}): number {
+  const base = Math.min(BASE_HEADCOUNT, input.capacity ?? BASE_HEADCOUNT);
+  const extra = Math.max(0, (input.partySize ?? 1) - base);
+  return (
+    input.hourlyPrice + extra * (input.extraPersonFeeHourly ?? 5_000)
+  );
+}
+
 const KST = 9 * 3600_000;
 const DAY = 24 * 3600_000;
 

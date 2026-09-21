@@ -3,7 +3,9 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { deliverDuePass, derivePin } from "@/lib/access-pass";
+import { extensionInfo } from "@/lib/extend-booking";
 import { AccessPassCard, type PassStatus } from "@/components/access-pass-card";
+import { ExtendCard } from "@/components/extend-card";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,6 +70,12 @@ export default async function ConfirmPage({
   // PIN 평문은 발송 완료 + 유효 구간일 때만 내려보낸다.
   const pin = pass?.status === "sent" && inWindow ? derivePin(id) : null;
 
+  // +1h 연장 미리보기 — 자격 없으면 null (카드가 사유 문구로 대체)
+  const ext = await extensionInfo(db, id, now);
+  const preview = ext.ok
+    ? { newEnd: ext.newEnd, fee: ext.fee, bufferMin: ext.bufferMin }
+    : null;
+
   return (
     <div className="space-y-6">
       <div className="rounded-card border border-accent bg-accent-soft p-5 text-center">
@@ -113,6 +121,12 @@ export default async function ConfirmPage({
         scheduledAtLabel={pass ? fmtKST(pass.scheduledAt) : ""}
         expiresAtLabel={fmtKST(row.endAt)}
         pin={pin}
+      />
+
+      <ExtendCard
+        bookingId={row.id}
+        preview={preview}
+        endLabel={fmtKST(row.endAt)}
       />
 
       <Link

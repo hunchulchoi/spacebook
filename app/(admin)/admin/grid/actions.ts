@@ -9,6 +9,7 @@ import {
 } from "@/lib/buffer";
 import { moveBooking } from "@/lib/move-booking";
 import { cancelBooking } from "@/lib/cancel-booking";
+import { extendBooking } from "@/lib/extend-booking";
 import { createBooking } from "@/lib/create-booking";
 import type { CheckoutInput } from "@/lib/checkout";
 
@@ -59,6 +60,42 @@ export async function moveBookingAction(input: {
           ? "예약을 찾을 수 없습니다"
           : "이동할 수 없습니다",
   };
+}
+
+/** On-site +1h extension (issue #25) — atomic, buffer-aware. */
+export async function extendBookingAction(input: {
+  bookingId: string;
+}): Promise<
+  | { ok: true; newEnd: string; fee: number; totalPrice: number }
+  | { ok: false; code: string; message: string }
+> {
+  try {
+    const res = await extendBooking(createDb(), {
+      bookingId: input.bookingId,
+      actor: "admin",
+    });
+    if (res.ok) {
+      return {
+        ok: true,
+        newEnd: res.newEnd,
+        fee: res.fee,
+        totalPrice: res.totalPrice,
+      };
+    }
+    const message =
+      res.code === "conflict"
+        ? "다음 시간에 예약·버퍼가 있어 연장할 수 없습니다"
+        : res.code === "ended"
+          ? "이미 종료된 예약입니다"
+          : res.code === "closed"
+            ? "영업 마감 시간을 넘어 연장할 수 없습니다"
+            : res.code === "not_active"
+              ? "진행 중인 예약만 연장할 수 있습니다"
+              : "연장할 수 없습니다";
+    return { ok: false, code: res.code, message };
+  } catch {
+    return { ok: false, code: "error", message: "일시적인 오류가 발생했습니다" };
+  }
 }
 
 /** Cancel a booking — releases the slot, returns applied refund tier. */

@@ -1,79 +1,31 @@
 import { randomUUID } from "crypto";
 import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { schema, type Db } from "@/db";
+import {
+  bufferConflicts,
+  bufferOk,
+  freeGaps,
+} from "@/lib/buffer-rules";
+
+/**
+ * Cleaning turnaround buffer (issue #24) — a room can require 15 or 30
+ * minutes between adjacent bookings. Pure rules live in
+ * lib/buffer-rules.ts (client-safe); this module adds DB operations.
+ */
+export {
+  BUFFER_CHOICES,
+  bufferConflicts,
+  bufferOk,
+  freeGaps,
+  occupiedEnd,
+} from "@/lib/buffer-rules";
+export type { IntervalStatus } from "@/lib/buffer-rules";
 
 /** Transaction handle — same convention as lib/access-pass.ts. */
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/**
- * Cleaning turnaround buffer (issue #24) — a room can require 15 or 30
- * minutes between adjacent bookings. The buffer extends the occupied
- * window of real bookings (confirmed/in_use); operator blocks occupy
- * only their own range (no cleaning needed before maintenance).
- */
-export const BUFFER_CHOICES = [0, 15, 30] as const;
-
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function bufferOk(v: unknown): v is 0 | 15 | 30 {
-  return v === 0 || v === 15 || v === 30;
-}
-
-export function occupiedEnd(
-  endMs: number,
-  status: string,
-  bufferMin: number,
-): number {
-  return status === "blocked" ? endMs : endMs + bufferMin * 60_000;
-}
-
-export interface IntervalStatus {
-  start: number;
-  end: number;
-  status: string;
-}
-
-/**
- * A new booking [s, e) conflicts when it overlaps the extended occupancy
- * of any live booking: [ex.start, ex.end + buffer) — covering both "too
- * soon after" and "ends too close before" symmetrically.
- */
-export function bufferConflicts(
-  s: number,
-  e: number,
-  bufferMin: number,
-  existing: IntervalStatus[],
-): boolean {
-  return existing.some((ex) => {
-    const buf = ex.status === "blocked" ? 0 : bufferMin;
-    return s < ex.end + buf * 60_000 && ex.start < e + buf * 60_000;
-  });
-}
-
-/** Free intervals inside [fromMs, toMs) between live bookings. */
-export function freeGaps(
-  fromMs: number,
-  toMs: number,
-  bookings: { start: number; end: number; status: string }[],
-): { start: number; end: number }[] {
-  const live = bookings
-    .filter((b) => b.status !== "cancelled")
-    .map((b) => ({ start: b.start, end: b.end }))
-    .sort((a, b) => a.start - b.start);
-  const gaps: { start: number; end: number }[] = [];
-  let cur = fromMs;
-  for (const b of live) {
-    if (b.start > cur) {
-      const end = Math.min(b.start, toMs);
-      if (end > cur) gaps.push({ start: cur, end });
-    }
-    cur = Math.max(cur, b.end);
-    if (cur >= toMs) break;
-  }
-  if (cur < toMs) gaps.push({ start: cur, end: toMs });
-  return gaps;
-}
 
 /** Serialize per-room writes so the app-level buffer check is race-free. */
 export async function lockRoom(tx: Tx, roomId: string): Promise<void> {
@@ -87,7 +39,7 @@ export async function lockRoom(tx: Tx, roomId: string): Promise<void> {
  * overlap; call this under lockRoom before inserting/moving.
  */
 export async function findBufferConflict(
-  tx: Tx,
+  tx: Tx | Db,
   roomId: string,
   startMs: number,
   endMs: number,

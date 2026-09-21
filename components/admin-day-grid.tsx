@@ -24,11 +24,14 @@ import { refundRate } from "@/lib/refund";
 import {
   feeBreakdown,
   matchesPackageInterval,
+  extensionFee,
   DEPOSIT_KRW,
 } from "@/lib/pricing";
+import { bufferConflicts } from "@/lib/buffer-rules";
 import {
   moveBookingAction,
   cancelBookingAction,
+  extendBookingAction,
   setRoomBufferAction,
 } from "@/app/(admin)/admin/grid/actions";
 import type { BookingStatus } from "@/db/schema";
@@ -145,6 +148,13 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     extraFeePerHour?: number;
   } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<GridBooking | null>(null);
+  const [extendTarget, setExtendTarget] = useState<{
+    booking: GridBooking;
+    newEndMs: number;
+    fee: number;
+    bufferMin: number;
+  } | null>(null);
+  const [extendError, setExtendError] = useState<string | null>(null);
   const [emgRoom, setEmgRoom] = useState<{
     roomId: string;
     roomName: string;
@@ -228,6 +238,45 @@ export function AdminDayGrid(props: AdminDayGridProps) {
   // 긴급 차단은 "지금~오늘 마감"만 커버 — 오늘 보기에서만 노출
   const isToday =
     dayStartUtcMs <= Date.now() && Date.now() < dayStartUtcMs + 24 * 3600_000;
+
+  /**
+   * +1h 연장 미리보기 (issue #25) — 서버 extendBooking과 동일 규칙으로
+   * 자격을 사전 판정한다. 확정 전 서버가 트랜잭션 안에서 재검증.
+   */
+  const extensionPreview = (b: GridBooking) => {
+    if (b.status !== "confirmed" && b.status !== "in_use") return null;
+    const endMs = b.end.getTime();
+    if (endMs <= Date.now()) return null;
+    const room = rooms.find((r) => r.id === b.roomId);
+    if (!room) return null;
+    const bufferMin = room.bufferMinutes ?? 0;
+    const newEndMs = endMs + 3600_000;
+    const kstDayUtc =
+      Math.floor((endMs + 9 * 3600_000) / 86_400_000) * 86_400_000 -
+      9 * 3600_000;
+    if (newEndMs > kstDayUtc + closeHour * 3600_000) return null;
+    const others = bookingsDated
+      .filter(
+        (x) =>
+          x.roomId === b.roomId && x.id !== b.id && x.status !== "cancelled",
+      )
+      .map((x) => ({
+        start: x.start.getTime(),
+        end: x.end.getTime(),
+        status: x.status,
+      }));
+    if (bufferConflicts(endMs, newEndMs, bufferMin, others)) return null;
+    return {
+      newEndMs,
+      fee: extensionFee({
+        hourlyPrice: room.hourlyPrice,
+        extraPersonFeeHourly: room.extraPersonFeeHourly,
+        partySize: b.partySize,
+        capacity: room.capacity,
+      }),
+      bufferMin,
+    };
+  };
 
   const bookingsDated = bookings.map((b) => ({
     ...b,
@@ -352,7 +401,15 @@ export function AdminDayGrid(props: AdminDayGridProps) {
 
   // esc closes any open overlay / cancels drag
   useEffect(() => {
-    if (!selected && !createAt && !confirmMove && !cancelTarget && !drag && !emgRoom)
+    if (
+      !selected &&
+      !createAt &&
+      !confirmMove &&
+      !cancelTarget &&
+      !extendTarget &&
+      !drag &&
+      !emgRoom
+    )
       return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !pending) {
@@ -360,6 +417,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         setCreateAt(null);
         setConfirmMove(null);
         setCancelTarget(null);
+        setExtendTarget(null);
         setEmgRoom(null);
         setDrag(null);
         setHoverMs(null);
@@ -367,7 +425,16 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, createAt, confirmMove, cancelTarget, drag, emgRoom, pending]);
+  }, [
+    selected,
+    createAt,
+    confirmMove,
+    cancelTarget,
+    extendTarget,
+    drag,
+    emgRoom,
+    pending,
+  ]);
 
   const pv = drag ? previewFor(drag, hoverMs) : null;
   const pvConflict =
@@ -736,6 +803,22 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             <p className="mt-4 text-[12px] text-muted">
               그리드에서 셀을 드래그하면 이동, 마지막 셀을 드래그하면 리사이즈됩니다
             </p>
+            {(() => {
+              const ext = extensionPreview(selected);
+              if (!ext) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExtendError(null);
+                    setExtendTarget({ booking: selected, ...ext });
+                  }}
+                  className="mt-4 w-full rounded-control border border-accent bg-accent-soft py-2.5 text-[14px] font-medium text-accent"
+                >
+                  +1시간 연장 · {ext.fee.toLocaleString("ko-KR")}원
+                </button>
+              );
+            })()}
             <button
               type="button"
               onClick={() => setCancelTarget(selected)}
@@ -894,6 +977,112 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                 className="flex-1 rounded-control bg-accent py-2.5 text-[14px] font-medium text-surface disabled:opacity-40"
               >
                 {pending ? "변경 중…" : "변경 확정"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {extendTarget && (
+        <>
+          <div
+            aria-hidden
+            onClick={() => {
+              if (!pending) setExtendTarget(null);
+            }}
+            className="fixed inset-0 z-50 bg-ink/30"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="1시간 연장 확인"
+            className="fixed inset-x-4 top-28 z-[60] mx-auto max-w-sm rounded-card border border-border bg-surface p-5 shadow-modal"
+          >
+            <h2 className="text-[17px] font-semibold text-ink">
+              1시간 연장
+            </h2>
+            <dl className="mt-4 space-y-2 text-[14px]">
+              <div className="flex justify-between">
+                <dt className="text-muted">기존 종료</dt>
+                <dd className="font-medium text-ink">
+                  {fmtHM(extendTarget.booking.end.getTime())}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">새 종료</dt>
+                <dd className="font-medium text-accent">
+                  {fmtMD(extendTarget.newEndMs) !==
+                  fmtMD(extendTarget.booking.end.getTime())
+                    ? `${fmtMD(extendTarget.newEndMs)} `
+                    : ""}
+                  {fmtHM(extendTarget.newEndMs)}
+                </dd>
+              </div>
+              <div className="flex justify-between border-t border-border pt-2">
+                <dt className="text-muted">추가 요금</dt>
+                <dd className="text-[15px] font-semibold text-ink">
+                  +{extendTarget.fee.toLocaleString("ko-KR")}원
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">연장 후 총액</dt>
+                <dd className="font-medium text-ink">
+                  {(
+                    extendTarget.booking.totalPrice + extendTarget.fee
+                  ).toLocaleString("ko-KR")}
+                  원
+                </dd>
+              </div>
+            </dl>
+            {extendTarget.bufferMin > 0 && (
+              <p className="mt-3 rounded-chip border border-slot-buffer-ink bg-slot-buffer-bg px-3 py-2 text-[12px] text-slot-buffer-ink">
+                청소 버퍼 {extendTarget.bufferMin}분 포함 — 다음 슬롯까지
+                여유가 확인됐습니다
+              </p>
+            )}
+            {extendError && (
+              <p
+                role="alert"
+                className="mt-3 rounded-chip border border-slot-conflict-border bg-slot-conflict-bg px-3 py-2 text-[13px] text-slot-conflict-ink"
+              >
+                {extendError}
+              </p>
+            )}
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setExtendTarget(null)}
+                className="flex-1 rounded-control border border-border py-2.5 text-[14px] text-ink disabled:opacity-40"
+              >
+                돌아가기
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  startTransition(async () => {
+                    const res = await extendBookingAction({
+                      bookingId: extendTarget.booking.id,
+                    });
+                    if (res.ok) {
+                      setExtendTarget(null);
+                      setSelected(null);
+                      setToast({
+                        kind: "info",
+                        message: `1시간 연장 완료 · 종료 ${fmtHM(Date.parse(res.newEnd))} · +${res.fee.toLocaleString("ko-KR")}원`,
+                      });
+                      router.refresh();
+                    } else {
+                      // 충돌 등 — 모달 안에 인라인으로 보여주고 최신 상태를 다시 읽는다
+                      setExtendError(res.message);
+                      router.refresh();
+                    }
+                  })
+                }
+                className="flex-1 rounded-control bg-accent py-2.5 text-[14px] font-medium text-surface disabled:opacity-40"
+              >
+                {pending ? "연장 중…" : "연장 확정"}
               </button>
             </div>
           </div>
