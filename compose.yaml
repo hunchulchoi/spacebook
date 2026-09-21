@@ -2,24 +2,21 @@
 # Portainer > Stacks > Environment variables 에 아래 변수를 등록해서 사용한다
 # (.env 파일을 compose가 직접 읽지 않음 — ${VAR} 는 Portainer 변수에서 주입됨).
 #
-# 필수 변수 (기본값 없음):
-#   DB_PASSWORD              postgres spacebook 계정 비밀번호
-#   S3_ACCESS_KEY_ID         MinIO access key
-#   S3_SECRET_ACCESS_KEY     MinIO secret key
-#   AWS_ACCESS_KEY_ID        = S3_ACCESS_KEY_ID
-#   AWS_SECRET_ACCESS_KEY    = S3_SECRET_ACCESS_KEY
-#   MINIO_ACCESS_KEY         = S3_ACCESS_KEY_ID
-#   MINIO_SECRET_KEY         = S3_SECRET_ACCESS_KEY
-#   LOOKUP_CODE_SECRET       게스트 조회 코드 HMAC 시크릿
-#   ACCESS_PIN_SECRET        접속 PIN 서명 시크릿
+# 필수 변수 (미설정 시 스택 배포가 즉시 실패):
+#   DB_PASSWORD            postgres spacebook 계정 비밀번호
+#                          ※ URL-safe 문자만 사용 (@ : / # % 등 금지 — DATABASE_URL에 직접 삽입됨)
+#   S3_ACCESS_KEY_ID       MinIO access key
+#   S3_SECRET_ACCESS_KEY   MinIO secret key
+#   LOOKUP_CODE_SECRET     게스트 조회 코드 HMAC 시크릿
+#   ACCESS_PIN_SECRET      접속 PIN 서명 시크릿
 #
 # 선택 변수 (기본값 있음):
 #   DB_USER=spacebook, DB_NAME=spacebook, DB_PORT=5432
 #   S3_BUCKET=spacebook, S3_PUBLIC_URL=https://s3.devfor.link
 #   S3_REGION=us-east-1, S3_FORCE_PATH_STYLE=true
-#   AWS_REGION=us-east-1, AWS_S3_BUCKET=spacebook, AWS_S3_FORCE_PATH_STYLE=true
-#   MINIO_BUCKET=spacebook, MINIO_PUBLIC_URL=https://s3.devfor.link
-#   EXTEND_TOKEN_SECRET=  (미설정 시 LOOKUP_CODE_SECRET 사용)
+#   AWS_* / MINIO_* 키는 미설정 시 S3_* 값을 그대로 사용
+#   AWS_REGION=us-east-1, AWS_S3_BUCKET / MINIO_BUCKET = S3_BUCKET 값
+#   EXTEND_TOKEN_SECRET = 미설정 시 LOOKUP_CODE_SECRET 사용
 #   TRAEFIK_NETWORK=traefik_default, POSTGRES_NETWORK=postgres_default,
 #   MINIO_NETWORK=minio_default
 services:
@@ -29,36 +26,39 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${DB_USER:-spacebook}:${DB_PASSWORD}@postgres:${DB_PORT:-5432}/${DB_NAME:-spacebook}
+      DATABASE_URL: postgresql://${DB_USER:-spacebook}:${DB_PASSWORD:?DB_PASSWORD required}@postgres:${DB_PORT:-5432}/${DB_NAME:-spacebook}
       DB_HOST: postgres
       DB_PORT: ${DB_PORT:-5432}
       DB_USER: ${DB_USER:-spacebook}
       DB_NAME: ${DB_NAME:-spacebook}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD required}
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-https://s3.devfor.link}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      MINIO_BUCKET: ${MINIO_BUCKET:-spacebook}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-${S3_PUBLIC_URL:-https://s3.devfor.link}}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID required}}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY required}}
+      MINIO_BUCKET: ${MINIO_BUCKET:-${S3_BUCKET:-spacebook}}
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_URL: ${S3_PUBLIC_URL:-https://s3.devfor.link}
       S3_BUCKET: ${S3_BUCKET:-spacebook}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID required}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY required}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${S3_ACCESS_KEY_ID}}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${S3_SECRET_ACCESS_KEY}}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_ENDPOINT_URL_S3: http://minio:9000
       AWS_ENDPOINT: http://minio:9000
-      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-spacebook}
-      AWS_S3_FORCE_PATH_STYLE: ${AWS_S3_FORCE_PATH_STYLE:-true}
-      LOOKUP_CODE_SECRET: ${LOOKUP_CODE_SECRET}
-      EXTEND_TOKEN_SECRET: ${EXTEND_TOKEN_SECRET:-}
-      ACCESS_PIN_SECRET: ${ACCESS_PIN_SECRET}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-${S3_BUCKET:-spacebook}}
+      AWS_S3_FORCE_PATH_STYLE: ${AWS_S3_FORCE_PATH_STYLE:-${S3_FORCE_PATH_STYLE:-true}}
+      LOOKUP_CODE_SECRET: ${LOOKUP_CODE_SECRET:?LOOKUP_CODE_SECRET required}
+      EXTEND_TOKEN_SECRET: ${EXTEND_TOKEN_SECRET:-${LOOKUP_CODE_SECRET}}
+      ACCESS_PIN_SECRET: ${ACCESS_PIN_SECRET:?ACCESS_PIN_SECRET required}
     init: true
+    # sablier가 stop/start를 관리하므로 자동 재시작 끔
     restart: "no"
+    # sablier stop 시 next가 SIGTERM으로 종료되도록 여유 부여
+    stop_grace_period: 30s
     networks:
       - traefik
       - postgres
@@ -68,13 +68,13 @@ services:
       sablier.group: spacebook
       traefik.enable: "true"
       traefik.docker.allownonrunning: "true"
-      traefik.docker.network: traefik_default
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik_default}
       traefik.http.routers.spacebook.rule: Host(`spacebook.devfor.link`)
       traefik.http.routers.spacebook.entrypoints: web,websecure
       traefik.http.routers.spacebook.tls: "true"
       traefik.http.routers.spacebook.tls.certresolver: letsencrypt
       traefik.http.routers.spacebook.service: spacebook
-      traefik.http.routers.spacebook.middlewares: sablier-spacebook@file
+      traefik.http.routers.spacebook.middlewares: crowdsec-bouncer@file,global-ratelimit@file,sablier-spacebook@file
       traefik.http.services.spacebook.loadbalancer.server.port: "3000"
     healthcheck:
       test:
@@ -82,10 +82,11 @@ services:
         - node
         - -e
         - "fetch('http://127.0.0.1:3000/api/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 40s
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      # 기동 시 drizzle-kit migrate 재시도를 포함하므로 넉넉하게
+      start_period: 60s
 
 networks:
   traefik:
