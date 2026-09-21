@@ -247,6 +247,43 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
     });
   });
 
+  it("midnight rollover resets a package selection instead of retargeting", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            serverNow: new Date(d0 + 24 * H).toISOString(),
+            dayStarts: [d1, d1 + 24 * H], // window rolled forward a day
+            bookings: [],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    mount(createElement(BookingStep, { ...props, bookings: [] }));
+    fireEvent.click(screen.getByRole("button", { name: /Day 패키지/ }));
+    expect(
+      screen.getByRole("button", { name: /Day 패키지/ }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: /새로고침/ }));
+    await waitFor(() =>
+      expect(screen.getByText(/날짜가 갱신되었습니다/)).toBeTruthy(),
+    );
+    // selection cleared — the CTA must not proceed with a shifted date
+    expect(
+      screen.getByRole("button", { name: "시간제" }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+    expect(
+      screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
   it("background refresh failure stays silent — no toast", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     mount();

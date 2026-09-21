@@ -364,13 +364,16 @@ export function BookingStep({
       if (Array.isArray(data.bookings)) setLiveBookings(data.bookings);
       const t = data.serverNow ? Date.parse(data.serverNow) : NaN;
       if (Number.isFinite(t)) setServerNowMs(t);
-      // midnight rollover: the server window moved — a stale index-based
-      // selection would silently point at different times, so clear it
+      // midnight rollover: the server window moved — any selection is
+      // date-bound (chips by index, packages by dayStart), so reset the
+      // whole picker to a neutral state instead of silently retargeting
       if (
         Array.isArray(data.dayStarts) &&
         (data.dayStarts[0] !== days[0] || data.dayStarts[1] !== days[1])
       ) {
         setDays(data.dayStarts);
+        setMode("hourly");
+        setDayIdx(0);
         setPicked([]);
         setTooShort(false);
         setNote("자정이 지나 날짜가 갱신되었습니다 — 시간을 다시 선택해 주세요");
