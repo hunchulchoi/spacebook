@@ -1,5 +1,7 @@
 FROM node:26-alpine AS deps
 WORKDIR /app
+# playwright is a devDep for scripts/screenshot-*.ts — no browsers needed in image
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY package.json package-lock.json ./
 RUN npm ci
 
