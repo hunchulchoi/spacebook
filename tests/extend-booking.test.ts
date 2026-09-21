@@ -5,7 +5,12 @@ import { eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import * as schema from "@/db/schema";
 import { createBooking } from "@/lib/create-booking";
-import { extendBooking, extensionInfo } from "@/lib/extend-booking";
+import {
+  extendBooking,
+  extensionInfo,
+  signExtendToken,
+  verifyExtendToken,
+} from "@/lib/extend-booking";
 
 process.loadEnvFile?.();
 
@@ -254,5 +259,134 @@ run("extend booking +1h (DB)", () => {
       .from(schema.slotBookings)
       .where(eq(schema.slotBookings.id, bk.bookingId));
     expect(row.endAt.toISOString()).toBe("2031-05-08T03:00:00.000Z");
+  });
+
+  it("stale expectedEndAt is rejected — a replayed submit can't stack +2h", async () => {
+    const bk = await createBooking(
+      db,
+      input({
+        startAt: "2031-05-11T10:00:00+09:00",
+        endAt: "2031-05-11T12:00:00+09:00",
+      }),
+    );
+    expect(bk.ok).toBe(true);
+    if (!bk.ok) return;
+    const [row] = await db
+      .select()
+      .from(schema.slotBookings)
+      .where(eq(schema.slotBookings.id, bk.bookingId));
+    const expected = row.endAt.toISOString();
+
+    const first = await extendBooking(db, {
+      bookingId: bk.bookingId,
+      expectedEndAt: expected,
+      actor: "admin",
+      now: new Date("2031-05-11T10:30:00+09:00"),
+    });
+    expect(first.ok).toBe(true);
+
+    // 같은 expectedEndAt로 재제출 — 첫 연장이 endAt을 바꿨으므로 stale
+    const replay = await extendBooking(db, {
+      bookingId: bk.bookingId,
+      expectedEndAt: expected,
+      actor: "admin",
+      now: new Date("2031-05-11T10:31:00+09:00"),
+    });
+    expect(replay.ok).toBe(false);
+    if (!replay.ok) expect(replay.code).toBe("stale");
+
+    const [after] = await db
+      .select()
+      .from(schema.slotBookings)
+      .where(eq(schema.slotBookings.id, bk.bookingId));
+    // 정확히 1시간만 연장됐어야 한다
+    expect(after.endAt.toISOString()).toBe("2031-05-11T04:00:00.000Z");
+  });
+
+  it("rejects when the quoted fee no longer matches (expectedFee)", async () => {
+    const bk = await createBooking(
+      db,
+      input({
+        startAt: "2031-05-14T10:00:00+09:00",
+        endAt: "2031-05-14T12:00:00+09:00",
+      }),
+    );
+    expect(bk.ok).toBe(true);
+    if (!bk.ok) return;
+    const res = await extendBooking(db, {
+      bookingId: bk.bookingId,
+      expectedFee: 999, // 미리보기 요금과 다르면 조용히 청구하지 않는다
+      actor: "admin",
+      now: new Date("2031-05-14T10:30:00+09:00"),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.code).toBe("stale");
+  });
+
+  it("overnight bookings can extend only up to next-day openHour", async () => {
+    // 야간 패키지처럼 자정을 넘기는 예약 — 직접 삽입(정규 생성은 당일만)
+    const [cust] = await db
+      .insert(schema.customers)
+      .values({ name: "야간", phone: "01066660001" })
+      .returning();
+    const [bk] = await db
+      .insert(schema.slotBookings)
+      .values({
+        branchId,
+        roomId,
+        customerId: cust.id,
+        startAt: new Date("2031-05-12T18:00:00+09:00"),
+        endAt: new Date("2031-05-13T08:00:00+09:00"),
+        partySize: 2,
+        totalPrice: 150000,
+        status: "confirmed",
+        idempotencyKey: randomUUID(),
+      })
+      .returning();
+    // 익일 openHour(9시)까지만 — 08:00→09:00 허용, 이후 09:00→10:00 거부
+    const ok = await extendBooking(db, {
+      bookingId: bk.id,
+      actor: "admin",
+      now: new Date("2031-05-13T07:30:00+09:00"),
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.newEnd).toBe("2031-05-13T00:00:00.000Z");
+    const again = await extendBooking(db, {
+      bookingId: bk.id,
+      actor: "admin",
+      now: new Date("2031-05-13T07:40:00+09:00"),
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("closed");
+  });
+});
+
+describe("extend token", () => {
+  it("sign/verify round-trips and rejects tampered or expired tokens", () => {
+    const exp = Date.now() + 60_000;
+    const t = signExtendToken("bk-1", "2031-05-01T03:00:00.000Z", 15000, exp);
+    expect(
+      verifyExtendToken("bk-1", "2031-05-01T03:00:00.000Z", 15000, t),
+    ).toBe(true);
+    // 다른 endAt/fee/bookingId로는 검증 불가
+    expect(
+      verifyExtendToken("bk-1", "2031-05-01T04:00:00.000Z", 15000, t),
+    ).toBe(false);
+    expect(
+      verifyExtendToken("bk-1", "2031-05-01T03:00:00.000Z", 999, t),
+    ).toBe(false);
+    expect(
+      verifyExtendToken("bk-2", "2031-05-01T03:00:00.000Z", 15000, t),
+    ).toBe(false);
+    // 만료 토큰 거부
+    const expired = signExtendToken(
+      "bk-1",
+      "2031-05-01T03:00:00.000Z",
+      15000,
+      Date.now() - 1000,
+    );
+    expect(
+      verifyExtendToken("bk-1", "2031-05-01T03:00:00.000Z", 15000, expired),
+    ).toBe(false);
   });
 });

@@ -25,6 +25,19 @@ export async function cancelBooking(
   const now = input.now ?? new Date();
 
   return db.transaction(async (tx) => {
+    // advisory lock before the row lock — writers that know the room
+    // upfront (create/block) take it first, so row-first ordering here
+    // could cycle: our row lock vs their exclusion-check wait → 40P01.
+    const [pre] = await tx
+      .select({ roomId: schema.slotBookings.roomId })
+      .from(schema.slotBookings)
+      .where(eq(schema.slotBookings.id, input.bookingId))
+      .limit(1);
+    if (!pre) return { ok: false, code: "not_found" };
+    // join the per-room writer queue so a cancel can't interleave with
+    // emergencyBlock's gap computation or a buffered create/move
+    await lockRoom(tx, pre.roomId);
+
     const [bk] = await tx
       .select()
       .from(schema.slotBookings)
@@ -34,9 +47,6 @@ export async function cancelBooking(
     if (!bk || bk.status === "cancelled") {
       return { ok: false, code: "not_found" };
     }
-    // join the per-room writer queue so a cancel can't interleave with
-    // emergencyBlock's gap computation or a buffered create/move
-    await lockRoom(tx, bk.roomId);
     if (bk.endAt.getTime() <= now.getTime()) {
       return { ok: false, code: "ended" };
     }

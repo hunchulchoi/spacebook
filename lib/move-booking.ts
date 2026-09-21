@@ -46,6 +46,18 @@ export async function moveBooking(
 
   try {
     return await db.transaction(async (tx) => {
+      // advisory lock before the row lock — same order as writers that
+      // know the room upfront (create/block), otherwise a concurrent
+      // inserter waiting on this row's exclusion range while holding the
+      // advisory lock deadlocks (40P01).
+      const [pre] = await tx
+        .select({ roomId: schema.slotBookings.roomId })
+        .from(schema.slotBookings)
+        .where(eq(schema.slotBookings.id, input.bookingId))
+        .limit(1);
+      if (!pre) return { ok: false, code: "not_found" };
+      await lockRoom(tx, pre.roomId);
+
       const [bk] = await tx
         .select()
         .from(schema.slotBookings)
@@ -55,8 +67,6 @@ export async function moveBooking(
       if (!bk || bk.status === "cancelled") {
         return { ok: false, code: "not_found" };
       }
-
-      await lockRoom(tx, bk.roomId);
 
       const [room] = await tx
         .select({

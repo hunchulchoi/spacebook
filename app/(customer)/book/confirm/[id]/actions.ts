@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createDb } from "@/db";
 import { resendAccessPass, type ResendResult } from "@/lib/access-pass";
-import { extendBooking } from "@/lib/extend-booking";
+import { extendBooking, verifyExtendToken } from "@/lib/extend-booking";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,22 +20,36 @@ export async function resendPassAction(
   return res;
 }
 
-/** 게스트 +1시간 연장 — confirm URL 자체가 bearer 자격 (PIN과 동일 수준). */
+/**
+ * 게스트 +1시간 연장. confirm URL이 bearer 자격이지만, 금액을 바꾸는
+ * 쓰기라 단순 UUID 소지만으로는 호출할 수 없게 한다 — 페이지가 발행한
+ * 서명 토큰(bookingId+endAt+fee+만료 바인딩)을 요구하고, 토큰의
+ * endAt을 expectedEndAt 멱등 가드로 넘겨 재전송/이중 제출도 차단한다.
+ */
 export async function extendBookingGuestAction(input: {
   bookingId: string;
+  endAt: string;
+  fee: number;
+  token: string;
 }): Promise<
   | { ok: true; newEnd: string; fee: number; totalPrice: number }
   | { ok: false; code: string; message: string }
 > {
   if (
     typeof input?.bookingId !== "string" ||
-    !UUID_RE.test(input.bookingId)
+    !UUID_RE.test(input.bookingId) ||
+    typeof input.endAt !== "string" ||
+    typeof input.fee !== "number" ||
+    typeof input.token !== "string" ||
+    !verifyExtendToken(input.bookingId, input.endAt, input.fee, input.token)
   ) {
-    return { ok: false, code: "invalid", message: "예약을 찾을 수 없습니다" };
+    return { ok: false, code: "invalid", message: "연장 정보를 확인할 수 없습니다" };
   }
   try {
     const res = await extendBooking(createDb(), {
       bookingId: input.bookingId,
+      expectedEndAt: input.endAt,
+      expectedFee: input.fee,
       actor: "guest",
     });
     if (res.ok) {
@@ -56,7 +70,9 @@ export async function extendBookingGuestAction(input: {
             ? "영업 마감 시간까지만 이용할 수 있습니다"
             : res.code === "not_active"
               ? "진행 중인 예약만 연장할 수 있습니다"
-              : "연장할 수 없습니다";
+              : res.code === "stale"
+                ? "예약이 방금 변경되었습니다 — 새로고침 후 다시 시도해주세요"
+                : "연장할 수 없습니다";
     return { ok: false, code: res.code, message };
   } catch {
     return { ok: false, code: "error", message: "일시적인 오류가 발생했습니다" };

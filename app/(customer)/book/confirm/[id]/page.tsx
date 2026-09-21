@@ -3,7 +3,11 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { deliverDuePass, derivePin } from "@/lib/access-pass";
-import { extensionInfo } from "@/lib/extend-booking";
+import {
+  extensionInfo,
+  signExtendToken,
+  EXTEND_TOKEN_TTL_MS,
+} from "@/lib/extend-booking";
 import { AccessPassCard, type PassStatus } from "@/components/access-pass-card";
 import { ExtendCard } from "@/components/extend-card";
 
@@ -49,7 +53,10 @@ export default async function ConfirmPage({
     )
     .where(eq(schema.slotBookings.id, id))
     .limit(1);
-  if (!row || row.status !== "confirmed") notFound();
+  // 이용 중에도 연장 카드에 도달할 수 있어야 한다 (현장 연장의 주 사용 시점)
+  if (!row || (row.status !== "confirmed" && row.status !== "in_use")) {
+    notFound();
+  }
 
   // 스케줄러가 없는 MVP — 페이지 렌더 시점에 due 패스를 lazy 발송한다.
   await deliverDuePass(db, id);
@@ -73,7 +80,18 @@ export default async function ConfirmPage({
   // +1h 연장 미리보기 — 자격 없으면 null (카드가 사유 문구로 대체)
   const ext = await extensionInfo(db, id, now);
   const preview = ext.ok
-    ? { newEnd: ext.newEnd, fee: ext.fee, bufferMin: ext.bufferMin }
+    ? {
+        endAt: ext.endAt,
+        newEnd: ext.newEnd,
+        fee: ext.fee,
+        bufferMin: ext.bufferMin,
+        token: signExtendToken(
+          id,
+          ext.endAt,
+          ext.fee,
+          now.getTime() + EXTEND_TOKEN_TTL_MS,
+        ),
+      }
     : null;
 
   return (

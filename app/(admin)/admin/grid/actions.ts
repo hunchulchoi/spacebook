@@ -65,6 +65,10 @@ export async function moveBookingAction(input: {
 /** On-site +1h extension (issue #25) — atomic, buffer-aware. */
 export async function extendBookingAction(input: {
   bookingId: string;
+  /** 미리보기에 표시된 종료 시각(ISO) — 중복 제출 시 +2h 적재 방지 */
+  expectedEndAt?: string;
+  /** 미리보기에 표시된 연장료 — 변동 시 stale */
+  expectedFee?: number;
 }): Promise<
   | { ok: true; newEnd: string; fee: number; totalPrice: number }
   | { ok: false; code: string; message: string }
@@ -72,6 +76,8 @@ export async function extendBookingAction(input: {
   try {
     const res = await extendBooking(createDb(), {
       bookingId: input.bookingId,
+      expectedEndAt: input.expectedEndAt,
+      expectedFee: input.expectedFee,
       actor: "admin",
     });
     if (res.ok) {
@@ -91,7 +97,9 @@ export async function extendBookingAction(input: {
             ? "영업 마감 시간을 넘어 연장할 수 없습니다"
             : res.code === "not_active"
               ? "진행 중인 예약만 연장할 수 있습니다"
-              : "연장할 수 없습니다";
+              : res.code === "stale"
+                ? "예약이 방금 변경되었습니다 — 내용을 다시 확인해주세요"
+                : "연장할 수 없습니다";
     return { ok: false, code: res.code, message };
   } catch {
     return { ok: false, code: "error", message: "일시적인 오류가 발생했습니다" };

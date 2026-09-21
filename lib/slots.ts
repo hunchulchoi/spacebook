@@ -1,3 +1,6 @@
+const KST = 9 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+
 export interface Interval {
   start: Date;
   end: Date;
@@ -210,4 +213,22 @@ export function priceForSelection(
 ): number {
   const hours = (sel.end.getTime() - sel.start.getTime()) / 3600_000;
   return Math.round(hours * hourlyPrice);
+}
+
+/**
+ * Latest allowed end for a +1h extension (issue #25) — same rule as
+ * moveBooking: the booking's KST business day is the day containing
+ * `startMs`. If the current end already runs past midnight (overnight
+ * package), the cap is next-day openHour; otherwise same-day closeHour.
+ */
+export function extensionEndCapMs(
+  startMs: number,
+  endMs: number,
+  openHour: number,
+  closeHour: number,
+): number {
+  const kstDayUtc = Math.floor((startMs + KST) / DAY_MS) * DAY_MS - KST;
+  return endMs > kstDayUtc + DAY_MS
+    ? kstDayUtc + (24 + openHour) * 3600_000
+    : kstDayUtc + closeHour * 3600_000;
 }

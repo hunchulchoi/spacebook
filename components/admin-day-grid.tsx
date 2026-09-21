@@ -27,6 +27,7 @@ import {
   extensionFee,
   DEPOSIT_KRW,
 } from "@/lib/pricing";
+import { extensionEndCapMs } from "@/lib/slots";
 import { bufferConflicts } from "@/lib/buffer-rules";
 import {
   moveBookingAction,
@@ -251,10 +252,20 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     if (!room) return null;
     const bufferMin = room.bufferMinutes ?? 0;
     const newEndMs = endMs + 3600_000;
-    const kstDayUtc =
-      Math.floor((endMs + 9 * 3600_000) / 86_400_000) * 86_400_000 -
-      9 * 3600_000;
-    if (newEndMs > kstDayUtc + closeHour * 3600_000) return null;
+    // 미리보기는 그리드가 fetch한 당일 행만 본다 — 델타가 자정을 넘기면
+    // 이웃 집합이 불완전하므로 버튼을 숨긴다(서버 검증은 그대로).
+    if (newEndMs > dayStartUtcMs + 86_400_000) return null;
+    // 서버와 동일 cap — overnight 예약은 익일 openHour까지만
+    if (
+      newEndMs >
+      extensionEndCapMs(
+        b.start.getTime(),
+        endMs,
+        openHour,
+        closeHour,
+      )
+    )
+      return null;
     const others = bookingsDated
       .filter(
         (x) =>
@@ -1064,6 +1075,8 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                   startTransition(async () => {
                     const res = await extendBookingAction({
                       bookingId: extendTarget.booking.id,
+                      expectedEndAt: extendTarget.booking.end.toISOString(),
+                      expectedFee: extendTarget.fee,
                     });
                     if (res.ok) {
                       setExtendTarget(null);

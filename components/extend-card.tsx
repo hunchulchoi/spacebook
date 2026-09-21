@@ -5,11 +5,15 @@ import { useRouter } from "next/navigation";
 import { extendBookingGuestAction } from "@/app/(customer)/book/confirm/[id]/actions";
 
 export interface ExtendPreview {
+  /** ISO string — 현재 종료 시각(expectedEndAt 멱등 가드) */
+  endAt: string;
   /** ISO string — 확정 시 새 종료 시각 */
   newEnd: string;
   /** 1시간 연장 추가 요금 (보증금 재과금 없음) */
   fee: number;
   bufferMin: number;
+  /** 서버 발행 서명 토큰 — bookingId+endAt+fee+만료 바인딩 */
+  token: string;
 }
 
 /**
@@ -121,8 +125,12 @@ export function ExtendCard({
                   disabled={pending}
                   onClick={() =>
                     startTransition(async () => {
+                      if (!preview) return;
                       const res = await extendBookingGuestAction({
                         bookingId,
+                        endAt: preview.endAt,
+                        fee: preview.fee,
+                        token: preview.token,
                       });
                       if (res.ok) {
                         setDone(
@@ -135,8 +143,8 @@ export function ExtendCard({
                         );
                         router.refresh();
                       } else {
+                        // 확인 폼을 닫지 않고 인라인으로 표시한다
                         setError(res.message);
-                        setConfirming(false);
                         router.refresh();
                       }
                     })
