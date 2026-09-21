@@ -127,8 +127,15 @@ export function BookingStep({
   const [note, setNote] = useState<string | null>(null);
   /** selection exists but can't reach the 2h minimum */
   const [tooShort, setTooShort] = useState(false);
-  const dragRef = useRef<{ anchor: number; hover: number; moved: boolean } | null>(null);
-  const suppressClick = useRef(false);
+  const dragRef = useRef<{
+    anchor: number;
+    hover: number;
+    moved: boolean;
+    /** selection before the gesture — restored on pointercancel */
+    prev: number[];
+  } | null>(null);
+  /** suppress the synthetic click that follows a drag release on a chip */
+  const suppressClick = useRef<{ idx: number; at: number } | null>(null);
   // spec default: 기준 4인 counter (clamped to capacity)
   const [party, setParty] = useState(() => Math.min(4, capacity));
   useUrlInit((v) => {
@@ -226,9 +233,10 @@ export function BookingStep({
         "최소 2시간이 필요합니다 — 인접 시간이 예약되어 확장할 수 없습니다",
       );
     } else if (r.adjusted) {
+      const start = slotList[r.picked[0]]?.start;
       const end = slotList[r.picked[r.picked.length - 1]]?.end;
       setNote(
-        `최소 2시간 이용 — ${end ? fmtHM(end) : ""}까지 자동으로 확장했습니다`,
+        `최소 2시간 이용 — ${start ? fmtHM(start) : ""}–${end ? fmtHM(end) : ""}로 자동 조정했습니다`,
       );
     } else {
       setNote(null);
@@ -244,40 +252,49 @@ export function BookingStep({
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chip-idx]");
     if (!el) return;
     const anchor = Number(el.dataset.chipIdx);
-    dragRef.current = { anchor, hover: anchor, moved: false };
+    dragRef.current = { anchor, hover: anchor, moved: false, prev: picked };
     setNote(null);
   }
 
-  function onChipsPointerMove(e: React.PointerEvent) {
-    const d = dragRef.current;
-    if (!d) return;
-    const el = document
-      .elementFromPoint(e.clientX, e.clientY)
-      ?.closest<HTMLElement>("[data-chip-idx]");
-    if (!el) return;
-    const idx = Number(el.dataset.chipIdx);
-    if (!d.moved && idx === d.anchor) return;
-    d.moved = true;
-    d.hover = idx;
-    setPicked(dragPick(d.anchor, idx, slots));
-  }
-
-  // pointerup can land outside the row — listen on window
+  // pointermove/up can land outside the row — track on window. A
+  // cancelled gesture (touch scroll takeover) restores the pre-drag
+  // selection instead of committing an accidental range.
   useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const el = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest<HTMLElement>("[data-chip-idx]");
+      if (!el) return;
+      const idx = Number(el.dataset.chipIdx);
+      if (!d.moved && idx === d.anchor) return;
+      d.moved = true;
+      d.hover = idx;
+      setPicked(dragPick(d.anchor, idx, slots));
+    };
     const up = () => {
       const d = dragRef.current;
       dragRef.current = null;
       if (d?.moved) {
-        suppressClick.current = true;
+        // the click that follows a release on a chip must not re-pick it
+        suppressClick.current = { idx: d.hover, at: Date.now() };
         commitPick(dragPick(d.anchor, d.hover, slots));
       }
     };
     const cancel = () => {
+      const d = dragRef.current;
       dragRef.current = null;
+      if (d?.moved) {
+        setPicked(d.prev);
+        setTooShort(false);
+      }
     };
+    window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     return () => {
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
     };
@@ -285,10 +302,12 @@ export function BookingStep({
   }, [slots]);
 
   function onChipClick(i: number) {
-    if (suppressClick.current) {
-      suppressClick.current = false;
+    const s = suppressClick.current;
+    if (s && s.idx === i && Date.now() - s.at < 500) {
+      suppressClick.current = null;
       return;
     }
+    suppressClick.current = null;
     tapChip(i);
   }
 
@@ -385,7 +404,6 @@ export function BookingStep({
             className="flex gap-1.5 overflow-x-auto pb-1 select-none"
             role="group"
             onPointerDown={onChipPointerDown}
-            onPointerMove={onChipsPointerMove}
           >
             {slots.map((s, i) => (
               <button

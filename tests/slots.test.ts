@@ -234,4 +234,10 @@ describe("expandToMin", () => {
       ok: false,
     });
   });
+
+  it("rejects non-contiguous or taken input", () => {
+    const withTaken = slots.map((s, i) => (i === 3 ? { ...s, taken: true } : s));
+    expect(expandToMin([1, 2, 3, 4, 5], withTaken).ok).toBe(false);
+    expect(expandToMin([0, 2, 4, 6], slots).ok).toBe(false);
+  });
 });

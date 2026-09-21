@@ -28,8 +28,16 @@ export function normalizePhone(phone: string): string {
   return phone.replace(/[^0-9]/g, "");
 }
 
+export interface CheckoutOpts {
+  /** min duration for hourly bookings; default 2h per spec */
+  minHoursMs?: number;
+}
+
 /** Returns null when input is valid. */
-export function validateCheckout(input: CheckoutInput): CheckoutErrors | null {
+export function validateCheckout(
+  input: CheckoutInput,
+  opts: CheckoutOpts = {},
+): CheckoutErrors | null {
   const errors: CheckoutErrors = {};
   if (!input.name || input.name.trim().length < 2) {
     errors.name = "이름을 2자 이상 입력하세요";
@@ -52,16 +60,18 @@ export function validateCheckout(input: CheckoutInput): CheckoutErrors | null {
     errors.time = "예약 시간이 올바르지 않습니다";
   }
   // spec: minimum 2 hours for hourly bookings (packages are exempt —
-  // they carry fixed intervals validated by matchesPackageInterval)
+  // they carry fixed intervals validated by matchesPackageInterval).
+  // Admin creates may set a lower floor via opts.minHoursMs.
   const isHourly = input.mode === undefined || input.mode === "hourly";
+  const minMs = opts.minHoursMs ?? 2 * 3600_000;
   if (
     isHourly &&
     Number.isFinite(s) &&
     Number.isFinite(e) &&
     e - s > 0 &&
-    e - s < 2 * 3600_000
+    e - s < minMs
   ) {
-    errors.time = "최소 2시간부터 예약할 수 있습니다";
+    errors.time = `최소 ${minMs / 3600_000}시간부터 예약할 수 있습니다`;
   }
   // an in-progress slot is still bookable (matches slot-chip rule: disabled
   // only when the slot has fully ended)

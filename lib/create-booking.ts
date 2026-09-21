@@ -8,6 +8,7 @@ import {
   normalizePhone,
   type CheckoutInput,
   type CheckoutErrors,
+  type CheckoutOpts,
 } from "@/lib/checkout";
 
 export type CreateBookingResult =
@@ -38,8 +39,9 @@ function pgError(e: unknown): { code?: string; constraint?: string } {
 export async function createBooking(
   db: Db,
   input: CheckoutInput,
+  opts: CheckoutOpts = {},
 ): Promise<CreateBookingResult> {
-  const errors = validateCheckout(input);
+  const errors = validateCheckout(input, opts);
   if (errors) return { ok: false, code: "invalid", errors };
 
   const room = await db

@@ -15,7 +15,10 @@ export type AdminBlockResult =
 export async function adminCreateBooking(
   input: CheckoutInput,
 ): Promise<AdminBlockResult> {
-  const res = await createBooking(createDb(), input);
+  // admin bookings may be 1h — the 2h minimum is a customer-facing rule
+  const res = await createBooking(createDb(), input, {
+    minHoursMs: 3600_000,
+  });
   if (res.ok) return { ok: true };
   if (res.code === "conflict") {
     return { ok: false, message: "해당 시간에 예약이 이미 있습니다" };

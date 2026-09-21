@@ -92,6 +92,15 @@ describe("validateCheckout", () => {
     ).toBeUndefined();
   });
 
+  it("minHoursMs override lowers the floor (admin path)", () => {
+    expect(
+      validateCheckout(
+        { ...valid, endAt: "2030-06-01T11:00:00+09:00" },
+        { minHoursMs: 3600_000 },
+      ),
+    ).toBeNull();
+  });
+
   it("rejects duration over 24h", () => {
     const res = validateCheckout({
       ...valid,

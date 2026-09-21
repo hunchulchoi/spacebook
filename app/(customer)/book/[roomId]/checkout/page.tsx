@@ -39,7 +39,9 @@ export default async function CheckoutPage({
     e <= s ||
     s % (30 * 60_000) !== 0 ||
     e % (30 * 60_000) !== 0 ||
-    e - s > 24 * 3600_000
+    e - s > 24 * 3600_000 ||
+    // customer-facing 2h minimum — same rule validateCheckout enforces
+    (mode === "hourly" && e - s < 2 * 3600_000)
   ) {
     notFound();
   }

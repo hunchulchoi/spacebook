@@ -172,9 +172,16 @@ export function expandToMin(
   minSlots: number = MIN_BOOKING_SLOTS,
 ): { picked: number[]; adjusted: boolean; ok: boolean } {
   if (picked.length === 0) return { picked, adjusted: false, ok: false };
+  const lo0 = Math.min(...picked);
+  const hi0 = Math.max(...picked);
+  // Input must be a contiguous run of untaken chips.
+  for (let i = lo0; i <= hi0; i++) {
+    if (slots[i].taken || !picked.includes(i))
+      return { picked, adjusted: false, ok: false };
+  }
   if (picked.length >= minSlots) return { picked, adjusted: false, ok: true };
-  let lo = Math.min(...picked);
-  let hi = Math.max(...picked);
+  let lo = lo0;
+  let hi = hi0;
   while (hi - lo + 1 < minSlots && hi + 1 < slots.length && !slots[hi + 1].taken)
     hi++;
   while (hi - lo + 1 < minSlots && lo - 1 >= 0 && !slots[lo - 1].taken) lo--;
