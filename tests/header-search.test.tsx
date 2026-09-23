@@ -44,6 +44,14 @@ describe("HeaderSearch", () => {
     expect(screen.queryByRole("search")).toBeNull();
   });
 
+  it("looks like a search field, not just an icon (placeholder visible)", () => {
+    render(<HeaderSearch />);
+    const btn = screen.getByRole("button", { name: "연습실 검색" });
+    // the toggle reads like an input: icon + visible placeholder text
+    expect(btn.textContent).toContain("연습실 검색");
+    expect(btn.querySelector("svg")).not.toBeNull();
+  });
+
   it("opens the panel with keyword/type/party/date filters", async () => {
     render(<HeaderSearch />);
     fireEvent.click(screen.getByRole("button", { name: "연습실 검색" }));

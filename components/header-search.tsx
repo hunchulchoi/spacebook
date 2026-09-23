@@ -93,9 +93,23 @@ export function HeaderSearch() {
         aria-label="연습실 검색"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`flex h-10 w-10 items-center justify-center rounded-chip text-muted transition-colors hover:bg-canvas hover:text-ink ${FOCUS}`}
+        className={`flex h-10 items-center justify-center gap-1.5 rounded-chip text-muted transition-colors hover:bg-canvas hover:text-ink ${
+          open
+            ? "w-10"
+            : "w-10 sm:w-44 sm:border sm:border-border sm:bg-canvas sm:px-3 sm:justify-start"
+        } ${FOCUS}`}
       >
-        {open ? <X className="h-5 w-5" aria-hidden /> : <Search className="h-5 w-5" aria-hidden />}
+        {open ? (
+          <X className="h-5 w-5 shrink-0" aria-hidden />
+        ) : (
+          <Search className="h-5 w-5 shrink-0" aria-hidden />
+        )}
+        <span
+          aria-hidden="true"
+          className={`truncate text-[13px] ${open ? "hidden" : "hidden sm:inline"}`}
+        >
+          연습실 검색
+        </span>
       </button>
 
       {open && (
