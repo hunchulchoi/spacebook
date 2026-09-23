@@ -711,7 +711,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           <div
             aria-hidden
             onClick={() => setSelected(null)}
-            className="fixed inset-0 z-30 bg-ink/30"
+            className="fixed inset-0 z-30 bg-scrim/30"
           />
           <aside
             role="dialog"
@@ -853,7 +853,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           <div
             aria-hidden
             onClick={() => setCreateAt(null)}
-            className="fixed inset-0 z-30 bg-ink/30"
+            className="fixed inset-0 z-30 bg-scrim/30"
           />
           <AdminCreateModal
             roomId={createAt.roomId}
@@ -871,7 +871,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           <div
             aria-hidden
             onClick={() => setEmgRoom(null)}
-            className="fixed inset-0 z-30 bg-ink/30"
+            className="fixed inset-0 z-30 bg-scrim/30"
           />
           <EmergencyBlockModal
             roomId={emgRoom.roomId}
@@ -886,7 +886,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           <div
             aria-hidden
             onClick={() => setConfirmMove(null)}
-            className="fixed inset-0 z-30 bg-ink/30"
+            className="fixed inset-0 z-30 bg-scrim/30"
           />
           <div
             role="dialog"
@@ -1001,7 +1001,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             onClick={() => {
               if (!pending) setExtendTarget(null);
             }}
-            className="fixed inset-0 z-50 bg-ink/30"
+            className="fixed inset-0 z-50 bg-scrim/30"
           />
           <div
             role="dialog"
@@ -1122,7 +1122,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                 onClick={() => {
                   if (!pending) setCancelTarget(null);
                 }}
-                className="fixed inset-0 z-50 bg-ink/30"
+            className="fixed inset-0 z-50 bg-scrim/30"
               />
               <div
                 role="dialog"

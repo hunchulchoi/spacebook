@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandSymbol } from "./brand-logo";
 import { RevealRoot } from "./reveal-root";
+import { ThemeToggle } from "./theme-toggle";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
@@ -90,7 +91,7 @@ export function LandingPage() {
       <div className="landing-root relative min-h-[100dvh] overflow-x-hidden bg-canvas text-ink">
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[60] opacity-[0.035] mix-blend-multiply"
+          className="landing-noise pointer-events-none fixed inset-0 z-[60] opacity-[0.035] mix-blend-multiply"
           style={{
             backgroundImage:
               "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
@@ -101,7 +102,7 @@ export function LandingPage() {
           aria-label="랜딩 메뉴"
           className="absolute inset-x-0 top-0 z-40 flex justify-center px-4 pt-5"
         >
-          <div className="flex w-full max-w-5xl items-center justify-between rounded-full border border-border/80 bg-surface/80 px-4 py-2.5 shadow-card backdrop-blur-xl sm:px-5">
+          <div className="flex w-full max-w-5xl items-center justify-between rounded-full border border-border/80 bg-surface/80 px-3 py-2 shadow-card backdrop-blur-xl sm:px-4">
             <Link
               href="/"
               aria-label="Spacebook 홈"
@@ -112,16 +113,19 @@ export function LandingPage() {
                 Spacebook
               </span>
             </Link>
-            <Link href="/book" className={`group ${CTA} !px-5 !py-2.5 text-[14px]`}>
-              예약하기
-              <CtaArrow />
-            </Link>
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <Link href="/book" className={`group ${CTA} !px-5 !py-2.5 text-[14px]`}>
+                예약하기
+                <CtaArrow />
+              </Link>
+            </div>
           </div>
         </nav>
 
         <main>
           {/* Hero — editorial split, brand first, no cards */}
-          <section className="relative mx-auto grid min-h-[100dvh] max-w-7xl items-end gap-10 px-4 pb-16 pt-28 sm:px-6 lg:grid-cols-12 lg:items-center lg:gap-8 lg:px-8 lg:pb-24 lg:pt-24">
+          <section className="relative mx-auto grid min-h-[680px] max-w-7xl items-end gap-8 px-4 pb-12 pt-24 sm:px-6 lg:grid-cols-12 lg:items-center lg:gap-8 lg:px-8 lg:pb-16 lg:pt-20">
             <div
               aria-hidden="true"
               className="landing-mesh pointer-events-none absolute inset-0 -z-10 overflow-hidden"
@@ -135,18 +139,18 @@ export function LandingPage() {
               data-reveal
               style={{ ["--index" as string]: 0 }}
             >
-              <p className="mb-5 inline-flex rounded-full bg-accent-soft px-3 py-1 text-[11px] font-medium uppercase tracking-[0.15em] text-accent">
-                공간 대여
+              <p className="mb-4 inline-flex rounded-full bg-accent-soft px-3 py-1 text-[11px] font-medium uppercase tracking-[0.15em] text-accent">
+                음악 연습실 예약
               </p>
               <h1 className="text-balance text-4xl font-bold leading-snug tracking-tight text-ink md:text-6xl">
                 Spacebook
               </h1>
               <p className="mt-4 max-w-[28ch] text-pretty text-[18px] font-medium leading-snug text-ink md:text-[22px]">
-                필요한 시간만, 빈 슬롯에서 바로 예약하세요.
+                합주와 연습에 필요한 시간만 예약하세요.
               </p>
               <p className="mt-3 max-w-[36ch] text-[15px] leading-relaxed text-muted">
-                댄스·연기·뮤지컬·보컬·악기 연습실을 시간 단위로 예약하고,
-                도어락 PIN으로 입실하세요.
+                보컬·악기 연습실과 합주 공간을 시간 단위로 예약하고,
+                도어락 PIN으로 바로 입실하세요.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link href="/book" className={`group ${CTA}`}>
@@ -168,7 +172,7 @@ export function LandingPage() {
               style={{ ["--index" as string]: 1 }}
             >
               {/* Full-bleed visual plane — edge to edge within column */}
-              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[2rem] bg-ink sm:aspect-[5/4] lg:aspect-[4/5]">
+              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[2rem] bg-inverse-surface sm:aspect-[5/4] lg:aspect-[4/5]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/spacebook-practice-hero.jpg"
@@ -176,18 +180,18 @@ export function LandingPage() {
                   className="h-full w-full object-cover opacity-90"
                   fetchPriority="high"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-ink/50 via-transparent to-ink/10" />
-                <p className="absolute bottom-6 left-6 right-6 break-keep text-[14px] font-medium leading-snug text-surface/95 sm:text-[15px]">
-                  시연 이미지 · 춤과 노래, 무대 연습을 위한 공간
+                <div className="absolute inset-0 bg-gradient-to-t from-scrim/60 via-transparent to-scrim/20" />
+                <p className="absolute bottom-6 left-6 right-6 break-keep text-[14px] font-medium leading-snug text-inverse-ink sm:text-[15px]">
+                  시연 이미지 · 보컬과 악기 연습, 합주를 위한 공간
                 </p>
               </div>
             </div>
           </section>
 
           {/* Features — asymmetrical bento */}
-          <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 md:py-32 lg:px-8">
+          <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-20 lg:px-8">
             <div
-              className="mb-12 max-w-xl break-keep"
+              className="mb-8 max-w-xl break-keep"
               data-reveal
               style={{ ["--index" as string]: 0 }}
             >
@@ -214,7 +218,7 @@ export function LandingPage() {
                     style={{ ["--index" as string]: i + 1 }}
                   >
                     <div className="h-full rounded-[2rem] bg-ink/[0.04] p-1.5 ring-1 ring-border">
-                      <div className="flex h-full flex-col rounded-[calc(2rem-0.375rem)] border border-border/60 bg-surface p-6 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] sm:p-8">
+                      <div className="flex h-full flex-col rounded-[calc(2rem-0.375rem)] border border-border/60 bg-surface p-6 shadow-card sm:p-8">
                         <span className="mb-5 inline-flex h-11 w-11 items-center justify-center rounded-chip bg-accent-soft text-accent">
                           <Icon />
                         </span>
@@ -233,15 +237,15 @@ export function LandingPage() {
           </section>
 
           {/* Steps — zig-zag alternate */}
-          <section className="border-y border-border bg-surface/60 py-24 md:py-32">
+          <section className="border-y border-border bg-surface/60 py-16 md:py-20">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <h2
-                className="mb-14 max-w-lg break-keep text-balance text-3xl font-bold leading-snug tracking-tight text-ink md:text-4xl"
+                className="mb-10 max-w-lg break-keep text-balance text-3xl font-bold leading-snug tracking-tight text-ink md:text-4xl"
                 data-reveal
               >
                 세 단계면 끝납니다
               </h2>
-              <ol className="space-y-10 md:space-y-16">
+              <ol className="space-y-8 md:space-y-10">
                 {STEPS.map((s, i) => (
                   <li
                     key={s.n}
@@ -278,14 +282,14 @@ export function LandingPage() {
 
           {/* Closing CTA */}
           <section
-            className="relative mx-auto max-w-7xl px-4 py-24 sm:px-6 md:py-32 lg:px-8"
+            className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-20 lg:px-8"
             data-reveal
           >
-            <div className="overflow-hidden rounded-[2rem] bg-ink px-8 py-14 text-center sm:px-12 sm:py-16">
-              <h2 className="break-keep text-balance text-3xl font-bold leading-snug tracking-tight text-surface md:text-4xl">
+            <div className="overflow-hidden rounded-[2rem] bg-inverse-surface px-6 py-10 text-center sm:px-10 sm:py-12">
+              <h2 className="break-keep text-balance text-3xl font-bold leading-snug tracking-tight text-inverse-ink md:text-4xl">
                 비어 있는 시간, 지금 잡으세요
               </h2>
-              <p className="mx-auto mt-3 max-w-md break-keep text-[15px] leading-relaxed text-surface/70">
+              <p className="mx-auto mt-3 max-w-md break-keep text-[15px] leading-relaxed text-inverse-ink/70">
                 룸 목록에서 가능 여부를 확인하고 바로 결제합니다.
               </p>
               <Link

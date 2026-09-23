@@ -135,7 +135,7 @@ export function RoomOffcanvas({
         data-testid="offcanvas-backdrop"
         onClick={onClose}
         aria-hidden="true"
-        className="fixed inset-0 bg-ink/50 backdrop-blur-xs transition-opacity duration-300"
+        className="fixed inset-0 bg-scrim/50 backdrop-blur-xs transition-opacity duration-300"
       />
 
       {/* Slide-over Offcanvas Container */}
@@ -217,7 +217,7 @@ export function RoomOffcanvas({
               {imgSrc &&
                 (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(imgSrc) ||
                   imgSrc === "/spacebook-practice-hero.jpg") && (
-                  <span className="absolute bottom-3 left-3 rounded-chip bg-ink/75 px-2 py-1 text-[11px] text-surface">
+                  <span className="absolute bottom-3 left-3 rounded-chip bg-scrim/75 px-2 py-1 text-[11px] text-inverse-ink">
                     시연 이미지
                   </span>
                 )}

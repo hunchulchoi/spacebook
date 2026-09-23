@@ -93,7 +93,7 @@ export function BranchExplorer({
   return (
     <div className="space-y-6">
       <BookEntryHeader
-        title="공간 예약"
+        title="음악 연습실 예약"
         subtitle={
           branch ? `${branchKoreanName}의 룸을 선택하세요.` : "지점을 선택하세요."
         }

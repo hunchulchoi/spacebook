@@ -46,6 +46,14 @@ describe("SiteNav", () => {
     }
   });
 
+  it("provides a persistent dark mode toggle in the shared navigation", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
+    );
+    expect(html).toContain('aria-label="화면 테마 전환"');
+    expect(html).not.toContain("aria-pressed");
+  });
+
   it("renders all admin nav items as links", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: ADMIN_NAV, activePath: "/admin/grid" }),

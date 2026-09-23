@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { NavItem } from "@/lib/nav";
 import { BrandLogo } from "./brand-logo";
+import { ThemeToggle } from "./theme-toggle";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
@@ -58,25 +59,28 @@ export function SiteNav({
           >
             <BrandLogo brand={brand} />
           </Link>
-          <nav aria-label="주 메뉴" className="hidden gap-1 sm:flex">
-            {items.map((item) => {
-              const on = active(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={on ? "page" : undefined}
-                  className={`rounded-chip px-3 py-2 text-[14px] font-medium transition-colors ${FOCUS} ${
-                    on
-                      ? "bg-accent-soft text-accent"
-                      : "text-muted hover:bg-canvas hover:text-ink"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          <div className="flex items-center gap-2">
+            <nav aria-label="주 메뉴" className="hidden gap-1 sm:flex">
+              {items.map((item) => {
+                const on = active(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={on ? "page" : undefined}
+                    className={`rounded-chip px-3 py-2 text-[14px] font-medium transition-colors ${FOCUS} ${
+                      on
+                        ? "bg-accent-soft text-accent"
+                        : "text-muted hover:bg-canvas hover:text-ink"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 

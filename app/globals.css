@@ -1,12 +1,16 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   /* Warm Ops — base */
   --canvas: #f7f5f2;
   --surface: #ffffff;
   --border: #e7e5e4;
   --ink: #1c1917;
   --muted: #78716c;
+  --inverse-surface: #1c1917;
+  --inverse-ink: #ffffff;
+  --scrim: #000000;
 
   /* Warm Ops — accent (teal) */
   --accent: #0f766e;
@@ -45,12 +49,70 @@
     0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #111411;
+  --surface: #1a1e1a;
+  --border: #303830;
+  --ink: #e9ece5;
+  --muted: #a1aa9f;
+  --inverse-surface: #0b0e0c;
+  --inverse-ink: #e9ece5;
+  --scrim: #080b09;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.42);
+
+  --accent: #91b8a6;
+  --accent-hover: #a8cbb9;
+  --accent-soft: #263a31;
+
+  --slot-available-bg: #20372c;
+  --slot-available-ink: #b1dfc2;
+  --slot-available-border: #365d47;
+  --slot-booked-bg: #233344;
+  --slot-booked-ink: #b7d8fb;
+  --slot-booked-border: #3c5977;
+  --slot-inuse-bg: #3c3421;
+  --slot-inuse-ink: #f1d18d;
+  --slot-inuse-border: #62522f;
+  --slot-buffer-bg: #272a27;
+  --slot-buffer-ink: #abb1aa;
+  --slot-package-bg: #203943;
+  --slot-package-ink: #a5d7e7;
+  --slot-package-border: #345c68;
+  --slot-blocked-bg: #292c29;
+  --slot-blocked-ink: #c1c6bf;
+  --slot-conflict-bg: #422a34;
+  --slot-conflict-ink: #f2b9cd;
+  --slot-conflict-border: #68404f;
+}
+
+:root[data-theme="dark"] .bg-accent {
+  color: var(--canvas);
+}
+
+.theme-icon-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-icon-dark {
+  display: block;
+}
+
+:root[data-theme="dark"] .theme-icon-light {
+  display: none;
+}
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-border: var(--border);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-ink: var(--inverse-ink);
+  --color-scrim: var(--scrim);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
@@ -96,6 +158,11 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 /* Landing — scroll reveal only after JS enables .reveal-enabled (no FOUC hide) */
@@ -150,4 +217,9 @@ body {
 
 .landing-orb-b {
   animation: landing-float 9s ease-in-out infinite reverse;
+}
+
+:root[data-theme="dark"] .landing-noise {
+  mix-blend-mode: soft-light;
+  opacity: 0.025;
 }

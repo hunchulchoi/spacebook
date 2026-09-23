@@ -55,10 +55,27 @@ describe("LandingPage", () => {
     expect(html).not.toContain("picsum.photos");
   });
 
-  it("describes performing-arts practice spaces instead of meeting rooms", () => {
-    for (const discipline of ["댄스", "연기", "뮤지컬", "보컬", "악기"]) {
+  it("describes music practice spaces instead of generic rentals", () => {
+    for (const discipline of ["보컬", "악기", "합주"]) {
       expect(html).toContain(discipline);
     }
-    expect(html).not.toMatch(/회의실|미팅룸|세미나룸/);
+    expect(html).not.toMatch(/댄스|연기|뮤지컬|회의실|미팅룸|세미나룸/);
+    expect(html).not.toMatch(/춤과 노래/);
+  });
+
+  it("centers the service story on music practice rooms", () => {
+    expect(html).toMatch(/음악 연습실|합주실/);
+    expect(html).not.toMatch(/공간 대여/);
+  });
+
+  it("offers dark mode on the landing page too", () => {
+    expect(html).toContain('aria-label="화면 테마 전환"');
+  });
+
+  it("keeps high contrast fills and photo scrims stable in either theme", () => {
+    expect(html).toContain("bg-inverse-surface");
+    expect(html).toContain("from-scrim/60");
+    expect(html).toContain("text-inverse-ink");
+    expect(html).not.toContain("bg-ink px-6 py-10");
   });
 });

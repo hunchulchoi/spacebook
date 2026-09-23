@@ -100,7 +100,7 @@ export function RoomCard({
         {imgSrc &&
           (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(imgSrc) ||
             imgSrc === "/spacebook-practice-hero.jpg") && (
-            <span className="absolute bottom-3 left-3 rounded-chip bg-ink/75 px-2 py-1 text-[11px] text-surface">
+            <span className="absolute bottom-3 left-3 rounded-chip bg-scrim/75 px-2 py-1 text-[11px] text-inverse-ink">
               시연 이미지
             </span>
           )}
