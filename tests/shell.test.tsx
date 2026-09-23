@@ -36,6 +36,16 @@ describe("SiteNav", () => {
     expect(html).toContain('data-brand-symbol="spacebook"');
   });
 
+  it("links to the admin area from the customer nav", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
+    );
+    const admin = CUSTOMER_NAV.find((i) => i.label === "어드민");
+    expect(admin?.href).toBe("/admin");
+    expect(html).toContain('href="/admin"');
+    expect(html).toContain("어드민");
+  });
+
   it("renders all customer nav items as links", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),

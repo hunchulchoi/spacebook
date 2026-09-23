@@ -8,6 +8,7 @@ export interface NavItem {
 export const CUSTOMER_NAV: NavItem[] = [
   { href: "/book", label: "예약하기", match: ["/book", "/branch"] },
   { href: "/book/lookup", label: "예약 조회" },
+  { href: "/admin", label: "어드민" },
 ];
 
 export const ADMIN_NAV: NavItem[] = [
