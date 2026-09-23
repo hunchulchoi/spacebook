@@ -115,6 +115,20 @@ describe("/book redirect to /branch/[slug]", () => {
     expect(digest).not.toContain("room=");
   });
 
+  it("treats an empty ?branch value as no preference", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({ branch: "" }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    // falls back to the first branch, as bare /book does
+    expect(digest).toMatch(/NEXT_REDIRECT/);
+    expect(digest).toContain("/branch/");
+  });
+
   it("accepts a branch slug in ?branch, not only ids", async () => {
     let digest = "";
     try {

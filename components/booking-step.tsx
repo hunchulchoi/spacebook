@@ -791,7 +791,7 @@ export function BookingStep({
           </p>
           <p className="mt-1 text-[12px] text-muted">
             {packageBlocked[mode]
-              ? `${packageStatus[mode as PackageKey].reason} 다른 날짜를 선택해 보세요.`
+              ? `${packageStatus[mode as PackageKey]?.reason ?? "선택할 수 없습니다"} 다른 날짜를 선택해 보세요.`
               : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지 · ${PKG_HOURS[mode as PackageKey]}`}
           </p>
         </section>

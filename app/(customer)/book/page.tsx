@@ -99,6 +99,7 @@ export default async function BookPage({
     );
   }
 
+  // unreachable once branches exist — kept so `branch` narrows for TS
   if (!branch) {
     return (
       <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
