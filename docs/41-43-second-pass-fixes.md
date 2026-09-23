@@ -77,6 +77,29 @@ disabled 버튼에 이유를 달 수 없었다.
 
 ## 검증
 
-- `npm test` — 535 passed
+- `npm test` — 541 passed
 - `npm run lint` — 신규 경고 없음
 - `tsc --noEmit` — clean
+
+## 3-에이전트 리뷰 반영
+
+codex / cursor-agent / agy 리뷰 후 반영한 사항:
+
+- `?branch` 해석 순서를 `/branch/[slug]`와 동일하게 정렬
+  (id → 할당 slug → 이름 별칭) — 중복 정규화 이름에서도 생성 링크가
+  올바른 지점으로 해석
+- 지점 0개 + bogus `?branch` 조합은 "등록된 지점이 없습니다"로 처리
+  (빈 선택 목록 방지)
+- 패키지 패널의 `reason` null/undefined 방어 — `"선택할 수 없습니다"`
+  폴백으로 "null" 문자열 출력 방지
+- `LEGACY_LEDGER_PATH` 공백-only 값은 미설정 취급
+- 테스트 보강: 에러 UI의 해결 경로 assert, 정확한 `(HH:MM)` 사유 문구
+  매칭, Overnight 중복/경과 케이스, URL 복원된 차단 패키지의 패널 문구,
+  점 포함 한글 지점명, 빈 `?branch=` 처리
+
+리뷰에서 기각/보류한 지적:
+
+- 컨테이너 절대 경로가 어드민 오류 UI에 노출 — 어드민 전용 화면이며
+  조치 안내에 경로 표시가 필요해 유지
+- `packageBlocked` 파생 메모 단순화 — diff 최소화를 위해 유지
+  (기능 동일)
