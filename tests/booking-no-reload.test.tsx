@@ -195,6 +195,42 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
     ).toBe("false");
   });
 
+  it("date strip offers the full horizon — a far date retargets slots + URL", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    mount(
+      createElement(BookingStep, { ...props, dayStartsUtcMs: days14 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /1\/8/ })); // day 2
+    expect(location.search).toContain("day=2");
+    expect(
+      screen.getByRole("button", { name: /1\/8/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(chip("09:00")).toBeTruthy(); // slots re-rendered for that date
+  });
+
+  it("shared URL with day=N (beyond tomorrow) selects that horizon date", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    history.replaceState(null, "", "/book/r1?day=4&party=2");
+    mount(
+      createElement(BookingStep, { ...props, dayStartsUtcMs: days14 }),
+    );
+    expect(
+      screen.getByRole("button", { name: /1\/10/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("2명")).toBeTruthy();
+  });
+
+  it("out-of-range day index falls back to today", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    history.replaceState(null, "", "/book/r1?day=99");
+    mount(
+      createElement(BookingStep, { ...props, dayStartsUtcMs: days14 }),
+    );
+    expect(
+      screen.getByRole("button", { name: /오늘/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
   it("package mode restores through back/forward", async () => {
     // no bookings — both packages selectable
     mount(createElement(BookingStep, { ...props, bookings: [] }));

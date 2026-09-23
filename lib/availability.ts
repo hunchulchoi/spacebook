@@ -4,8 +4,11 @@ import { type RoomAvailability } from "@/components/room-card";
 
 const KST = 9 * 3600_000;
 
-/** KST-midnight (as UTC ms) for today and tomorrow. */
-export function kstDayStarts(now = new Date()): [number, number] {
+/** how far ahead customers can book — today through +13 days */
+export const BOOKING_HORIZON_DAYS = 14;
+
+/** KST-midnights (as UTC ms) starting today, `days` entries. */
+export function kstDayStarts(now = new Date(), days = 2): number[] {
   const kstNow = new Date(now.getTime() + KST);
   const today =
     Date.UTC(
@@ -13,20 +16,23 @@ export function kstDayStarts(now = new Date()): [number, number] {
       kstNow.getUTCMonth(),
       kstNow.getUTCDate(),
     ) - KST;
-  return [today, today + 24 * 3600_000];
+  return Array.from({ length: days }, (_, i) => today + i * 24 * 3600_000);
 }
 
-/** Two-day booking window (tomorrow tail covers the overnight package). */
-export function bookingWindow(now = new Date()): {
-  dayStarts: [number, number];
+/** Booking window covering `days` days (last-day tail covers overnight). */
+export function bookingWindow(
+  now = new Date(),
+  days = BOOKING_HORIZON_DAYS,
+): {
+  dayStarts: number[];
   from: Date;
   to: Date;
 } {
-  const [d0, d1] = kstDayStarts(now);
+  const ds = kstDayStarts(now, days);
   return {
-    dayStarts: [d0, d1],
-    from: new Date(d0),
-    to: new Date(d1 + 32 * 3600_000),
+    dayStarts: ds,
+    from: new Date(ds[0]),
+    to: new Date(ds[ds.length - 1] + 32 * 3600_000),
   };
 }
 

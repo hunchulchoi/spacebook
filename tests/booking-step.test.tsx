@@ -35,6 +35,54 @@ describe("BookingStep", () => {
     expect(html).toContain("내일");
   });
 
+  it("renders one date chip per horizon day with weekday labels", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        bookings: [],
+        nowMs: d0,
+      }),
+    );
+    const group = h.match(
+      /aria-label="날짜 선택"[^>]*>([\s\S]*?)<\/div>/,
+    )?.[1] ?? "";
+    const chips = group.match(/<button/g)?.length ?? 0;
+    expect(chips).toBe(14);
+    expect(group).toContain("오늘");
+    expect(group).toContain("내일");
+    // third day shows weekday + date instead of a relative label
+    expect(group).toContain("1/7");
+  });
+
+  it("marks a fully-booked date chip as unavailable", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        nowMs: d0,
+        bookings: [
+          // day-3 (목 1/8) booked solid open→close
+          {
+            start: new Date(d0 + 3 * 24 * H + 9 * H).toISOString(),
+            end: new Date(d0 + 3 * 24 * H + 12 * H).toISOString(),
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    const day3 = h.match(
+      /<button[^>]*data-day-idx="3"[^>]*>[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+    expect(day3).toContain('data-available="false"');
+    const day4 = h.match(
+      /<button[^>]*data-day-idx="4"[^>]*>[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+    expect(day4).toContain('data-available="true"');
+  });
+
   it("renders 30-min slot chips with taken slots disabled", () => {
     expect(html).toContain("09:00");
     expect(html).toContain("11:30");

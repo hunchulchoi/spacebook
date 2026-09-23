@@ -31,11 +31,7 @@ export default async function RoomBookingPage({
     .from(schema.branches)
     .where(eq(schema.branches.id, room.branchId));
 
-  const {
-    dayStarts: [d0, d1],
-    from,
-    to,
-  } = bookingWindow();
+  const { dayStarts, from, to } = bookingWindow();
 
   const bookings = await listRoomBookings(db, room.id, from, to);
 
@@ -48,7 +44,7 @@ export default async function RoomBookingPage({
       extraPersonFeeHourly={room.extraPersonFeeHourly}
       openHour={branch?.openHour ?? 9}
       closeHour={branch?.closeHour ?? 22}
-      dayStartsUtcMs={[d0, d1]}
+      dayStartsUtcMs={dayStarts}
       bufferMinutes={room.bufferMinutes}
       bookings={bookings.map((b) => ({
         start: b.start.toISOString(),

@@ -22,7 +22,7 @@ export interface RoomDetailData {
 }
 
 export interface RoomAvailabilityInfo {
-  dayStartsUtcMs: [number, number];
+  dayStartsUtcMs: number[];
   bookings: { start: string; end: string; status: string }[];
 }
 

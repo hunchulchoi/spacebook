@@ -102,7 +102,7 @@ export function BookRoomCatalog({
         if (isMounted) {
           const dayStarts = (data.dayStarts as string[]).map((ds) =>
             new Date(ds).getTime(),
-          ) as [number, number];
+          );
           setAvailabilityMap((prev) => ({
             ...prev,
             [roomId]: {

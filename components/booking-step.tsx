@@ -14,6 +14,7 @@ import {
   type Interval,
   type PackageKey,
 } from "@/lib/slots";
+import { hasFreeRunMs, roomDayWindowMs } from "@/lib/room-search";
 import { feeBreakdown, PACKAGE_PRICE } from "@/lib/pricing";
 import { pushToast } from "@/lib/toast-store";
 
@@ -44,13 +45,17 @@ function fmtHM(d: Date): string {
   }).format(d);
 }
 
-function fmtMD(d: Date): string {
+function fmtWeekday(d: Date): string {
   return new Intl.DateTimeFormat("ko-KR", {
-    month: "long",
-    day: "numeric",
     weekday: "short",
     timeZone: "Asia/Seoul",
   }).format(d);
+}
+
+/** "M/D" for a KST-midnight UTC-ms value */
+function kstMonthDay(ms: number): string {
+  const k = new Date(ms + 9 * 3600_000);
+  return `${k.getUTCMonth() + 1}/${k.getUTCDate()}`;
 }
 
 interface UrlState {
@@ -80,7 +85,7 @@ function readInitFromUrl(): UrlState {
       mode === "hourly" || mode === "day" || mode === "overnight"
         ? mode
         : def.mode,
-    dayIdx: day === 1 ? 1 : 0,
+    dayIdx: Number.isInteger(day) && day >= 0 ? day : 0,
     // absent param → null (component default applies)
     party:
       partyRaw === null
@@ -111,9 +116,9 @@ export interface BookingStepProps {
   extraPersonFeeHourly?: number;
   openHour: number;
   closeHour: number;
-  /** UTC ms of KST-midnight for today and tomorrow */
-  dayStartsUtcMs: [number, number];
-  /** bookings overlapping the two days (already filtered to this room) */
+  /** UTC ms of consecutive KST-midnights, starting today */
+  dayStartsUtcMs: number[];
+  /** bookings overlapping the day range (already filtered to this room) */
   bookings: { start: string; end: string; status: string }[];
   /** cleaning buffer after each booking — chips in the tail are taken */
   bufferMinutes?: number;
@@ -167,15 +172,16 @@ export function BookingStep({
    *  effect must not write, or a shared ?start&end link gets wiped by
    *  pre-hydration state (and lost entirely under StrictMode replay) */
   const [hydrated, setHydrated] = useState(false);
-  /** live two-day window — replaced when the server clock rolls over */
-  const [days, setDays] = useState<[number, number]>(dayStartsUtcMs);
+  /** live horizon — replaced when the server clock rolls over */
+  const [days, setDays] = useState<number[]>(dayStartsUtcMs);
   /** suppresses overlapping refreshes (focus + visibilitychange co-fire) */
   const inFlight = useRef(false);
   // spec default: 기준 4인 counter (clamped to capacity)
   const [party, setParty] = useState(() => Math.min(4, capacity));
   const now = nowMs ?? serverNowMs ?? Date.now();
 
-  const dayStart = days[dayIdx];
+  const effDayIdx = dayIdx >= 0 && dayIdx < days.length ? dayIdx : 0;
+  const dayStart = days[effDayIdx];
   // live bookings hold the room for bufferMinutes after checkout, and
   // symmetrically require bufferMinutes of clearance BEFORE them —
   // a chip inside [start-buf, start) can never be part of a valid
@@ -193,6 +199,17 @@ export function BookingStep({
     [liveBookings, bufferMinutes],
   );
 
+  /** ms form for the per-day availability dots in the date strip */
+  const bookingsMs = useMemo(
+    () =>
+      liveBookings.map((b) => ({
+        start: Date.parse(b.start),
+        end: Date.parse(b.end),
+        status: b.status,
+      })),
+    [liveBookings],
+  );
+
   const slots = useMemo(
     () =>
       buildSlots({
@@ -200,9 +217,9 @@ export function BookingStep({
         closeHour,
         dayStartUtcMs: dayStart,
         bookings: bookedIntervals,
-        nowMs: dayIdx === 0 ? now : undefined,
+        nowMs: effDayIdx === 0 ? now : undefined,
       }),
-    [openHour, closeHour, dayStart, bookedIntervals, dayIdx, now],
+    [openHour, closeHour, dayStart, bookedIntervals, effDayIdx, now],
   );
 
   const packageBlocked = useMemo(() => {
@@ -247,8 +264,9 @@ export function BookingStep({
   function applyUrlState() {
     const v = readInitFromUrl();
     setHydrated(true);
+    const urlDayIdx = v.dayIdx < days.length ? v.dayIdx : 0;
     setMode(v.mode);
-    setDayIdx(v.dayIdx);
+    setDayIdx(urlDayIdx);
     setParty(
       v.party !== null ? Math.min(v.party, capacity) : Math.min(4, capacity),
     );
@@ -260,13 +278,13 @@ export function BookingStep({
     }
     const startMs = Date.parse(v.start);
     const endMs = Date.parse(v.end);
-    const dayStartMs = days[v.dayIdx] ?? days[0];
+    const dayStartMs = days[urlDayIdx] ?? days[0];
     const target = buildSlots({
       openHour,
       closeHour,
       dayStartUtcMs: dayStartMs,
       bookings: bookedIntervals,
-      nowMs: v.dayIdx === 0 ? now : undefined,
+      nowMs: urlDayIdx === 0 ? now : undefined,
     });
     const idx = target
       .map((s, i) =>
@@ -324,7 +342,7 @@ export function BookingStep({
     );
     p.set("room", roomId);
     p.set("mode", mode);
-    p.set("day", String(dayIdx));
+    p.set("day", String(effDayIdx));
     p.set("party", String(party));
     if (selStartIso) {
       p.set("start", selStartIso);
@@ -339,7 +357,7 @@ export function BookingStep({
     } else {
       window.history.replaceState({ sb: 1 }, "", url);
     }
-  }, [hydrated, mode, dayIdx, party, selStartIso, selEndIso, roomId, commitSeq]);
+  }, [hydrated, mode, effDayIdx, party, selStartIso, selEndIso, roomId, commitSeq]);
 
   /**
    * Availability refresh — patches chip state in place. Manual button,
@@ -360,7 +378,7 @@ export function BookingStep({
       if (!res.ok) throw new Error(`availability ${res.status}`);
       const data = (await res.json()) as {
         serverNow?: string;
-        dayStarts?: [number, number];
+        dayStarts?: number[];
         bookings?: { start: string; end: string; status: string }[];
       };
       if (Array.isArray(data.bookings)) setLiveBookings(data.bookings);
@@ -371,7 +389,8 @@ export function BookingStep({
       // whole picker to a neutral state instead of silently retargeting
       if (
         Array.isArray(data.dayStarts) &&
-        (data.dayStarts[0] !== days[0] || data.dayStarts[1] !== days[1])
+        (data.dayStarts[0] !== days[0] ||
+          data.dayStarts.length !== days.length)
       ) {
         setDays(data.dayStarts);
         setMode("hourly");
@@ -582,30 +601,63 @@ export function BookingStep({
         })}
       </div>
 
-      {/* today / tomorrow */}
-      <div role="group" aria-label="날짜 선택" className="flex gap-2">
-        {days.map((d, i) => (
-          <button
-            key={d}
-            type="button"
-            aria-pressed={dayIdx === i}
-            onClick={() => {
-              navIntent.current = "push";
-              setCommitSeq((s) => s + 1);
-              setDayIdx(i);
-              setPicked([]);
-              setNote(null);
-              setTooShort(false);
-            }}
-            className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
-              dayIdx === i
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border bg-surface text-muted"
-            }`}
-          >
-            {i === 0 ? "오늘" : "내일"} · {fmtMD(new Date(d))}
-          </button>
-        ))}
+      {/* booking horizon — today through the full range, scrollable */}
+      <div
+        role="group"
+        aria-label="날짜 선택"
+        className="flex gap-1.5 overflow-x-auto pb-1"
+      >
+        {days.map((d, i) => {
+          const win = roomDayWindowMs(d, openHour, closeHour);
+          const free = hasFreeRunMs(
+            {
+              // today: only the remaining hours count toward availability
+              from: i === 0 ? Math.max(win.from, now) : win.from,
+              to: win.to,
+            },
+            bookingsMs,
+            bufferMinutes,
+          );
+          const top =
+            i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d));
+          const md = kstMonthDay(d);
+          return (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={effDayIdx === i}
+              aria-label={`${top} · ${md}`}
+              data-day-idx={i}
+              data-available={free}
+              onClick={() => {
+                navIntent.current = "push";
+                setCommitSeq((s) => s + 1);
+                setDayIdx(i);
+                setPicked([]);
+                setNote(null);
+                setTooShort(false);
+              }}
+              className={`flex min-h-[44px] min-w-[52px] shrink-0 flex-col items-center justify-center rounded-chip border px-2 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                effDayIdx === i
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-border bg-surface text-muted"
+              }`}
+            >
+              <span className="text-[11px] font-medium leading-tight">
+                {top}
+              </span>
+              <span className="text-[13px] font-medium tabular-nums leading-tight">
+                {md}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`mt-1 h-1 w-1 rounded-full ${
+                  free ? "bg-slot-available-ink" : "bg-border"
+                }`}
+              />
+            </button>
+          );
+        })}
       </div>
 
       {/* in-place availability refresh — never a reload */}
