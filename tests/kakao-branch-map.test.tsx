@@ -240,6 +240,61 @@ describe("KakaoBranchMap", () => {
     delete window.kakao;
   });
 
+  it("전체지점 button refits all markers; 전체보기 toggle is gone", () => {
+    const mapMock = {
+      setCenter: vi.fn(),
+      panTo: vi.fn(),
+      setLevel: vi.fn(),
+      relayout: vi.fn(),
+      setBounds: vi.fn(),
+    };
+    type KakaoMaps = NonNullable<Window["kakao"]>["maps"];
+    window.kakao = {
+      maps: {
+        load: (cb: () => void) => cb(),
+        LatLng: vi.fn(function (
+          this: { getLat: () => number; getLng: () => number },
+          lat: number,
+          lng: number,
+        ) {
+          this.getLat = () => lat;
+          this.getLng = () => lng;
+        }) as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: vi.fn(function (this: unknown) {
+          return { extend: vi.fn() };
+        }) as unknown as KakaoMaps["LatLngBounds"],
+        Map: vi.fn(function (this: unknown) {
+          return mapMock;
+        }) as unknown as KakaoMaps["Map"],
+        Marker: vi.fn() as unknown as KakaoMaps["Marker"],
+        CustomOverlay: vi.fn(function (this: unknown) {
+          return { setMap: vi.fn() };
+        }) as unknown as KakaoMaps["CustomOverlay"],
+        event: { addListener: vi.fn() },
+      },
+    };
+
+    render(
+      <KakaoBranchMap
+        branches={MOCK_BRANCHES}
+        selectedBranchId="b-gangnam"
+        kakaoJsKey="test-key"
+      />,
+    );
+
+    // height-expansion toggle is removed
+    expect(
+      screen.queryByRole("button", { name: /전체보기|축소/ }),
+    ).toBeNull();
+
+    // init fit once; the button refits after the user panned/selected
+    expect(mapMock.setBounds).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "전체지점" }));
+    expect(mapMock.setBounds).toHaveBeenCalledTimes(2);
+
+    delete window.kakao;
+  });
+
   it("fits the map viewport to all branch coordinates so no marker is off-screen", () => {
     const setBounds = vi.fn();
     const extendedLatLngs: { lat: number; lng: number }[] = [];

@@ -102,7 +102,6 @@ export function KakaoBranchMap({
   className = "",
 }: KakaoBranchMapProps) {
   const [isExpanded, setIsExpanded] = useState(true);
-  const [isFullView, setIsFullView] = useState(false);
   const [sdkLoaded, setSdkLoaded] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<KakaoMapInstance | null>(null);
@@ -220,7 +219,7 @@ export function KakaoBranchMap({
     return true;
   }, [branches]);
 
-  // Handle map resizing and viewport refit when expanding or full-view toggled
+  // Handle map resizing and viewport refit when expanding
   useEffect(() => {
     if (!isExpanded || !mapInstanceRef.current) return;
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
@@ -234,7 +233,7 @@ export function KakaoBranchMap({
       const center = new kakao.maps.LatLng(coords.lat, coords.lng);
       mapInstanceRef.current.setCenter(center);
     }
-  }, [isExpanded, isFullView, activeBranch, fitAllBranches]);
+  }, [isExpanded, activeBranch, fitAllBranches]);
 
   // Initialize or update Kakao Map when SDK is ready and expanded
   useEffect(() => {
@@ -348,19 +347,15 @@ export function KakaoBranchMap({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Full-view expansion toggle */}
+          {/* Refit the viewport so every branch marker is visible again
+              after the user pans or selects a marker */}
           <button
             type="button"
             onClick={() => {
               if (!isExpanded) setIsExpanded(true);
-              setIsFullView(!isFullView);
+              fitAllBranches();
             }}
-            aria-pressed={isFullView}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
-              isFullView
-                ? "border-accent bg-accent-soft text-accent font-semibold"
-                : "border-border bg-canvas text-muted hover:border-accent hover:text-accent"
-            }`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
           >
             <svg
               aria-hidden="true"
@@ -372,17 +367,10 @@ export function KakaoBranchMap({
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              {isFullView ? (
-                <>
-                  <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
-                </>
-              ) : (
-                <>
-                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
-                </>
-              )}
+              <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z" />
+              <circle cx="12" cy="10" r="3" />
             </svg>
-            <span>{isFullView ? "축소" : "전체보기"}</span>
+            <span>전체지점</span>
           </button>
 
           {/* Collapse/Expand toggle */}
@@ -420,21 +408,15 @@ export function KakaoBranchMap({
         {/* Actual Kakao map element (rendered when SDK loads) */}
         <div
           ref={mapContainerRef}
-          className={`w-full bg-canvas/40 transition-[height] duration-300 ${
-            isFullView
-              ? "h-[440px] sm:h-[520px] lg:h-[600px]"
-              : "h-[300px] sm:h-[380px] lg:h-[440px]"
-          } ${sdkLoaded ? "block" : "hidden"}`}
+          className={`h-[300px] w-full bg-canvas/40 transition-[height] duration-300 sm:h-[380px] lg:h-[440px] ${
+            sdkLoaded ? "block" : "hidden"
+          }`}
         />
 
         {/* Interactive Fallback Map (visible when SDK is loading, unavailable, or in test env) */}
         {!sdkLoaded && (
           <div
-            className={`relative w-full overflow-hidden bg-gradient-to-br from-canvas via-surface to-accent-soft/20 p-4 sm:p-6 transition-[height] duration-300 ${
-              isFullView
-                ? "h-[440px] sm:h-[520px] lg:h-[600px]"
-                : "h-[300px] sm:h-[380px] lg:h-[440px]"
-            }`}
+            className="relative h-[300px] w-full overflow-hidden bg-gradient-to-br from-canvas via-surface to-accent-soft/20 p-4 transition-[height] duration-300 sm:h-[380px] sm:p-6 lg:h-[440px]"
           >
             {/* Decorative Seoul Map grid lines */}
             <div
