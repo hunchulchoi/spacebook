@@ -6,7 +6,6 @@ import {
   roomDayWindowMs,
   hasFreeRunMs,
   roomMatchesFilters,
-  formatDateInput,
 } from "@/lib/room-search";
 
 const H = 3600_000;
@@ -39,21 +38,6 @@ describe("parseKstDayStartMs", () => {
     expect(parseKstDayStartMs("2026-13-01")).toBeNull();
     expect(parseKstDayStartMs("2026-02-30")).toBeNull();
     expect(parseKstDayStartMs("")).toBeNull();
-  });
-});
-
-describe("formatDateInput", () => {
-  it("auto-inserts dashes while typing digits", () => {
-    expect(formatDateInput("20300615")).toBe("2030-06-15");
-    expect(formatDateInput("2030")).toBe("2030");
-    expect(formatDateInput("203006")).toBe("2030-06");
-    expect(formatDateInput("2030061")).toBe("2030-06-1");
-  });
-
-  it("strips non-digits and caps at 8 digits", () => {
-    expect(formatDateInput("2030/06/15")).toBe("2030-06-15");
-    expect(formatDateInput("20300615999")).toBe("2030-06-15");
-    expect(formatDateInput("abc")).toBe("");
   });
 });
 

@@ -63,21 +63,6 @@ describe("HeaderSearch", () => {
     expect(screen.getByLabelText("날짜")).toBeDefined();
   });
 
-  it("shows the date field as yyyy-mm-dd text, not a native picker", async () => {
-    render(<HeaderSearch />);
-    fireEvent.click(screen.getByRole("button", { name: "연습실 검색" }));
-    await screen.findByRole("search");
-
-    const date = screen.getByLabelText("날짜") as HTMLInputElement;
-    expect(date.getAttribute("type")).toBe("text");
-    expect(date.getAttribute("placeholder")).toBe("YYYY-MM-DD");
-    expect(date.value).toMatch(/^\d{4}-\d{2}-\d{2}$/); // today prefilled
-
-    // digits auto-format with dashes
-    fireEvent.change(date, { target: { value: "20300615" } });
-    expect(date.value).toBe("2030-06-15");
-  });
-
   it("fetches matching rooms and shows them as branch links", async () => {
     render(<HeaderSearch />);
     fireEvent.click(screen.getByRole("button", { name: "연습실 검색" }));
@@ -120,22 +105,6 @@ describe("HeaderSearch", () => {
             u.includes("q="),
         ),
       ).toBe(true);
-    });
-  });
-
-  it("flags a malformed date and skips the date param", async () => {
-    const fetchMock = stubFetch();
-    render(<HeaderSearch />);
-    fireEvent.click(screen.getByRole("button", { name: "연습실 검색" }));
-    await screen.findByRole("search");
-
-    const date = screen.getByLabelText("날짜") as HTMLInputElement;
-    fireEvent.change(date, { target: { value: "2030-13-40" } });
-
-    await waitFor(() => {
-      expect(date.getAttribute("aria-invalid")).toBe("true");
-      const urls = fetchMock.mock.calls.map((c) => String(c[0]));
-      expect(urls.some((u) => u.includes("date=2030-13-40"))).toBe(false);
     });
   });
 

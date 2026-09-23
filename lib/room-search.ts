@@ -43,17 +43,6 @@ export function parseKstDayStartMs(dateStr: string): number | null {
 }
 
 /**
- * Formats free-typed digits as YYYY-MM-DD — the search date field is a
- * text input (native date pickers render in the browser's locale format,
- * so we can't force ISO display there).
- */
-export function formatDateInput(raw: string): string {
-  const digits = raw.replace(/\D/g, "").slice(0, 8);
-  const parts = [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)];
-  return parts.filter((p) => p.length > 0).join("-");
-}
-
-/**
  * A room's bookable window on a KST day. closeHour <= openHour means the
  * venue runs past midnight (e.g. 09:00→익일 08:00).
  */

@@ -3,12 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
-import {
-  ROOM_TYPES,
-  formatDateInput,
-  parseKstDayStartMs,
-  roomTypeLabel,
-} from "@/lib/room-search";
+import { ROOM_TYPES, roomTypeLabel } from "@/lib/room-search";
 
 export interface RoomSearchResult {
   id: string;
@@ -65,10 +60,6 @@ export function HeaderSearch() {
     };
   }, [open]);
 
-  // The date field accepts typed yyyy-mm-dd only — a partial or
-  // impossible date is invalid and drops the filter (all dates shown).
-  const dateValid = parseKstDayStartMs(date) !== null;
-
   // Debounced cross-branch search — refetches on any filter change.
   useEffect(() => {
     if (!open) return;
@@ -78,7 +69,7 @@ export function HeaderSearch() {
       if (q.trim()) params.set("q", q.trim());
       if (type) params.set("type", type);
       if (party) params.set("party", party);
-      if (dateValid) params.set("date", date);
+      if (date) params.set("date", date);
       fetch(`/api/rooms/search?${params}`, { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : Promise.reject()))
         .then((data: { rooms: RoomSearchResult[] }) => {
@@ -91,7 +82,7 @@ export function HeaderSearch() {
         });
     }, 250);
     return () => window.clearTimeout(t);
-  }, [open, q, type, party, date, dateValid]);
+  }, [open, q, type, party, date]);
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -165,24 +156,13 @@ export function HeaderSearch() {
                 ))}
               </select>
               <input
-                type="text"
-                inputMode="numeric"
+                type="date"
                 aria-label="날짜"
-                aria-invalid={!dateValid}
                 value={date}
-                onChange={(e) => setDate(formatDateInput(e.target.value))}
-                placeholder="YYYY-MM-DD"
-                maxLength={10}
-                className={`min-h-[40px] w-32 rounded-chip border bg-surface px-2.5 text-[13px] text-ink placeholder:text-muted ${FOCUS} ${
-                  dateValid ? "border-border" : "border-slot-conflict-border"
-                }`}
+                onChange={(e) => setDate(e.target.value)}
+                className={`min-h-[40px] rounded-chip border border-border bg-surface px-2.5 text-[13px] text-ink ${FOCUS}`}
               />
             </div>
-            {!dateValid && (
-              <p role="status" className="text-[12px] text-slot-conflict-ink">
-                날짜 형식: YYYY-MM-DD
-              </p>
-            )}
 
             <ul
               role="list"
