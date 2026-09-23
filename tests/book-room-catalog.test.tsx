@@ -18,6 +18,7 @@ const MOCK_ROOMS: CatalogRoomItem[] = [
     openHour: 9,
     closeHour: 22,
     photoUrl: "/rooms/dance-practice.jpg",
+    photoUrls: ["/rooms/dance-practice.jpg", "/rooms/musical-practice.jpg", "/rooms/studio-room.jpg"],
     amenities: ["전면 거울", "댄스 플로어"],
     availability: "available",
     bufferMinutes: 0,
@@ -82,6 +83,7 @@ describe("BookRoomCatalog", () => {
 
     // Offcanvas should now be open
     expect(screen.getByTestId("room-offcanvas")).toBeDefined();
+    expect(screen.getByRole("list", { name: "룸 사진" }).querySelectorAll("img")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "닫기" })).toBeDefined();
 
     // Verify branch param is preserved while room is added

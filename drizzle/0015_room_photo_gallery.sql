@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "photo_urls" text[] DEFAULT '{}' NOT NULL;

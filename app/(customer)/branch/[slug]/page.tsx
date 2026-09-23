@@ -93,6 +93,7 @@ export default async function BranchPage({
       openHour: hours?.open ?? 9,
       closeHour: hours?.close ?? 22,
       photoUrl: r.photoUrl,
+      photoUrls: r.photoUrls,
       amenities: r.amenities,
       bufferMinutes: r.bufferMinutes,
       availability: availabilityOf(

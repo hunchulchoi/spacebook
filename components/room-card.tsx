@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { roomSpecs } from "@/lib/room-specs";
 
 export type RoomAvailability = "available" | "booked" | "in_use" | "blocked";
 
@@ -35,15 +36,6 @@ const BADGE: Record<RoomAvailability, { label: string; cls: string }> = {
   },
 };
 
-const AMENITY_LABEL: Record<string, string> = {
-  wifi: "Wi-Fi",
-  projector: "프로젝터",
-  whiteboard: "화이트보드",
-  tv: "TV",
-  speaker: "스피커",
-  coffee: "커피머신",
-};
-
 export function RoomCard({
   room,
   onSelect,
@@ -58,11 +50,7 @@ export function RoomCard({
     setImgSrc(room.photoUrl);
   }, [room.photoUrl]);
 
-  const specs = [
-    `최대 ${room.capacity}명`,
-    `${room.sizeM2}㎡`,
-    ...room.amenities.map((a) => AMENITY_LABEL[a] ?? a),
-  ];
+  const specs = roomSpecs(room);
 
   const cardInner = (
     <>
@@ -122,10 +110,11 @@ export function RoomCard({
         >
           {specs.map((s) => (
             <li
-              key={s}
-              className="rounded-chip bg-canvas px-2.5 py-1 text-[12px] text-muted"
+              key={s.label}
+              className="flex items-center gap-1 rounded-chip bg-canvas px-2.5 py-1 text-[12px] text-muted"
             >
-              {s}
+              <s.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {s.label}
             </li>
           ))}
         </ul>

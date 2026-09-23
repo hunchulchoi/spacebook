@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useId, useRef } from "react";
 import { BookingStep } from "@/components/booking-step";
+import { roomSpecs } from "@/lib/room-specs";
 
 export interface RoomDetailData {
   id: string;
@@ -14,6 +15,7 @@ export interface RoomDetailData {
   openHour: number;
   closeHour: number;
   photoUrl: string | null;
+  photoUrls?: string[];
   amenities: string[];
   bufferMinutes?: number;
 }
@@ -33,15 +35,6 @@ export interface RoomOffcanvasProps {
   onRetry?: () => void;
 }
 
-const AMENITY_LABEL: Record<string, string> = {
-  wifi: "Wi-Fi",
-  projector: "프로젝터",
-  whiteboard: "화이트보드",
-  tv: "TV",
-  speaker: "스피커",
-  coffee: "커피머신",
-};
-
 export function RoomOffcanvas({
   isOpen,
   onClose,
@@ -52,14 +45,16 @@ export function RoomOffcanvas({
   onRetry,
 }: RoomOffcanvasProps) {
   const titleId = useId();
-  const [imgSrc, setImgSrc] = useState<string | null>(room?.photoUrl ?? null);
+  const [photoSources, setPhotoSources] = useState<string[]>(() =>
+    room?.photoUrls?.length ? room.photoUrls : room?.photoUrl ? [room.photoUrl] : [],
+  );
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   // Sync photo URL when room changes
   useEffect(() => {
-    setImgSrc(room?.photoUrl ?? null);
-  }, [room?.photoUrl]);
+    setPhotoSources(room?.photoUrls?.length ? room.photoUrls : room?.photoUrl ? [room.photoUrl] : []);
+  }, [room?.photoUrl, room?.photoUrls]);
 
   // Lock body scroll, manage focus, and attach ESC keyboard listener when open
   useEffect(() => {
@@ -123,11 +118,7 @@ export function RoomOffcanvas({
     return null;
   }
 
-  const specs = [
-    `최대 ${room.capacity}명`,
-    `${room.sizeM2}㎡`,
-    ...room.amenities.map((a) => AMENITY_LABEL[a] ?? a),
-  ];
+  const specs = roomSpecs(room);
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden" role="presentation">
@@ -190,39 +181,34 @@ export function RoomOffcanvas({
           {/* Body Content - Scrollable */}
           <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
             {/* Room Image Banner */}
-            <div className="relative mb-5 overflow-hidden rounded-card border border-border bg-canvas">
-              {imgSrc ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={imgSrc}
-                  alt={`${room.name} 공간 사진`}
-                  className="aspect-[16/9] w-full object-cover"
-                  onError={() => {
-                    if (imgSrc !== "/spacebook-practice-hero.jpg") {
-                      setImgSrc("/spacebook-practice-hero.jpg");
-                    } else {
-                      setImgSrc(null);
-                    }
-                  }}
-                />
-              ) : (
-                <div
-                  role="img"
-                  aria-label={`${room.name} 사진 없음`}
-                  className="flex aspect-[16/9] w-full items-center justify-center text-muted"
-                >
+            <ul aria-label="룸 사진" className="mb-5 flex snap-x gap-3 overflow-x-auto" role="list">
+              {photoSources.length ? photoSources.map((src, index) => (
+                <li className="relative min-w-[82%] snap-start overflow-hidden rounded-card border border-border bg-canvas sm:min-w-[72%]" key={`${index}-${src}`}>
+                  {src ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={src}
+                      alt={`${room.name} 공간 사진 ${index + 1}`}
+                      className="aspect-[16/9] w-full object-cover"
+                      onError={() => setPhotoSources((current) => current.map((photo, photoIndex) =>
+                        photoIndex === index ? photo === "/spacebook-practice-hero.jpg" ? "" : "/spacebook-practice-hero.jpg" : photo,
+                      ))}
+                    />
+                  ) : (
+                    <div role="img" aria-label={`${room.name} 사진 없음`} className="flex aspect-[16/9] w-full items-center justify-center text-muted">
+                      사진 준비 중
+                    </div>
+                  )}
+                  {src && (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(src) || src === "/spacebook-practice-hero.jpg") && (
+                    <span className="absolute bottom-3 left-3 rounded-chip bg-scrim/75 px-2 py-1 text-[11px] text-inverse-ink">시연 이미지</span>
+                  )}
+                </li>
+              )) : (
+                <li role="img" aria-label={`${room.name} 사진 없음`} className="flex aspect-[16/9] w-full items-center justify-center rounded-card border border-border bg-canvas text-muted">
                   사진 준비 중
-                </div>
+                </li>
               )}
-
-              {imgSrc &&
-                (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(imgSrc) ||
-                  imgSrc === "/spacebook-practice-hero.jpg") && (
-                  <span className="absolute bottom-3 left-3 rounded-chip bg-scrim/75 px-2 py-1 text-[11px] text-inverse-ink">
-                    시연 이미지
-                  </span>
-                )}
-            </div>
+            </ul>
 
             {/* Room Basic Spec Badges */}
             <div className="mb-6 rounded-card border border-border bg-canvas/40 p-4">
@@ -240,10 +226,14 @@ export function RoomOffcanvas({
               <div className="mt-3 flex flex-wrap gap-2">
                 {specs.map((s) => (
                   <span
-                    key={s}
-                    className="rounded-chip border border-border/80 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink"
+                    key={s.label}
+                    className="flex items-center gap-1 rounded-chip border border-border/80 bg-surface px-2.5 py-1 text-[12px] font-medium text-ink"
                   >
-                    {s}
+                    <s.Icon
+                      className="h-3.5 w-3.5 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                    {s.label}
                   </span>
                 ))}
               </div>

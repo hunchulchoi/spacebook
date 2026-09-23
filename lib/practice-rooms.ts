@@ -8,6 +8,7 @@ export const PRACTICE_ROOMS = [
     sizeM2: 36,
     hourlyPrice: 18000,
     photoFile: "public/rooms/dance-practice.jpg",
+    photoFiles: ["public/rooms/dance-practice.jpg", "public/rooms/musical-practice.jpg", "public/rooms/studio-room.jpg"],
     amenities: ["전면 거울", "댄스 플로어", "블루투스 스피커"],
   },
   {
@@ -18,6 +19,7 @@ export const PRACTICE_ROOMS = [
     sizeM2: 42,
     hourlyPrice: 22000,
     photoFile: "public/rooms/acting-practice.jpg",
+    photoFiles: ["public/rooms/acting-practice.jpg", "public/rooms/vocal-practice.jpg", "public/rooms/focus-room.jpg"],
     amenities: ["암막 커튼", "연기 블록", "조명"],
   },
   {
@@ -27,6 +29,7 @@ export const PRACTICE_ROOMS = [
     sizeM2: 52,
     hourlyPrice: 30000,
     photoFile: "public/rooms/musical-practice.jpg",
+    photoFiles: ["public/rooms/musical-practice.jpg", "public/rooms/dance-practice.jpg", "public/rooms/seminar-room-b.jpg"],
     amenities: ["연습용 피아노", "전면 거울", "댄스 플로어"],
   },
   {
@@ -36,6 +39,7 @@ export const PRACTICE_ROOMS = [
     sizeM2: 16,
     hourlyPrice: 12000,
     photoFile: "public/rooms/vocal-practice.jpg",
+    photoFiles: ["public/rooms/vocal-practice.jpg", "public/rooms/instrument-practice.jpg", "public/rooms/focus-room.jpg"],
     amenities: ["마이크", "방음", "키보드"],
   },
   {
@@ -45,6 +49,7 @@ export const PRACTICE_ROOMS = [
     sizeM2: 28,
     hourlyPrice: 20000,
     photoFile: "public/rooms/instrument-practice.jpg",
+    photoFiles: ["public/rooms/instrument-practice.jpg", "public/rooms/vocal-practice.jpg", "public/rooms/meeting-room-a.jpg"],
     amenities: ["드럼", "기타 앰프", "키보드"],
   },
 ] as const;
@@ -109,13 +114,18 @@ export function publicPracticePhotoBase(env: {
 }
 
 export function practiceRoomValues(room: PracticeRoom, photoBase?: string) {
-  const photoPath = `/${room.photoFile.replace(/^public\//, "")}`;
+  const toUrl = (file: string) => {
+    const photoPath = `/${file.replace(/^public\//, "")}`;
+    return photoBase ? `${photoBase.replace(/\/+$/, "")}${photoPath}` : photoPath;
+  };
+  const photoUrls = room.photoFiles.map(toUrl);
   return {
     name: room.name,
     capacity: room.capacity,
     sizeM2: room.sizeM2,
     hourlyPrice: room.hourlyPrice,
-    photoUrl: photoBase ? `${photoBase.replace(/\/+$/, "")}${photoPath}` : photoPath,
+    photoUrl: photoUrls[0],
+    photoUrls,
     amenities: [...room.amenities],
   };
 }
@@ -192,6 +202,7 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
     currentName: string;
     name: string;
     photoUrl: string;
+    photoUrls: string[];
     amenities: string[];
   }> = [];
 
@@ -219,6 +230,7 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
       currentName: row.name,
       name: values.name,
       photoUrl: values.photoUrl,
+      photoUrls: values.photoUrls,
       amenities: values.amenities,
     });
   }

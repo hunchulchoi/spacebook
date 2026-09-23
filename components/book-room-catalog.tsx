@@ -18,6 +18,7 @@ export interface CatalogRoomItem {
   openHour: number;
   closeHour: number;
   photoUrl: string | null;
+  photoUrls?: string[];
   amenities: string[];
   availability: RoomAvailability;
   bufferMinutes?: number;
@@ -173,6 +174,7 @@ export function BookRoomCatalog({
         openHour: selectedRoom.openHour,
         closeHour: selectedRoom.closeHour,
         photoUrl: selectedRoom.photoUrl,
+        photoUrls: selectedRoom.photoUrls,
         amenities: selectedRoom.amenities,
         bufferMinutes: selectedRoom.bufferMinutes,
       }

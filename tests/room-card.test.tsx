@@ -35,6 +35,15 @@ describe("RoomCard", () => {
     expect(html).toContain('aria-label="룸 스펙"');
   });
 
+  it("renders an icon before the label in every spec chip", () => {
+    // 2 fixed specs + 3 amenities = 5 chips, each: svg icon then label
+    const chips = html.match(/<li[^>]*>[\s\S]*?<\/li>/g) ?? [];
+    expect(chips).toHaveLength(5);
+    for (const chip of chips) {
+      expect(chip).toMatch(/<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*<\/svg>[^<]/);
+    }
+  });
+
   it("shows availability badge", () => {
     expect(html).toContain("예약 가능");
   });

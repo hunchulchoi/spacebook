@@ -45,7 +45,7 @@ async function main() {
     for (const row of updates) {
       const changed = await tx
         .update(schema.rooms)
-        .set({ name: row.name, photoUrl: row.photoUrl, amenities: row.amenities })
+        .set({ name: row.name, photoUrl: row.photoUrl, photoUrls: row.photoUrls, amenities: row.amenities })
         .where(and(eq(schema.rooms.id, row.id), eq(schema.rooms.name, row.currentName)))
         .returning({ id: schema.rooms.id });
       if (changed.length !== 1) {

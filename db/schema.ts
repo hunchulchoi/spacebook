@@ -52,6 +52,8 @@ export const rooms = pgTable(
       .default(5000),
     /** MinIO object URL — binaries live in S3, never Postgres */
     photoUrl: text("photo_url"),
+    /** Additional room gallery URLs; photoUrl remains the card cover for compatibility. */
+    photoUrls: text("photo_urls").array().notNull().default([]),
     /** Cleaning turnaround buffer after each booking — 0/15/30 min. */
     bufferMinutes: integer("buffer_minutes").notNull().default(0),
     amenities: text("amenities").array().notNull().default([]),

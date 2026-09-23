@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
+    "lucide-react": "^1.47.0",
     "minio": "^8.0.7",
     "next": "15.5.25",
     "postgres": "^3.4.9",

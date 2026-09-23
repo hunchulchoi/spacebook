@@ -25,13 +25,17 @@ describe("practice-room catalog", () => {
   it("uses discipline-specific photos and equipment with valid capacity and price", async () => {
     for (const room of PRACTICE_ROOMS) {
       expect(room.photoFile).toMatch(/^public\/rooms\/[a-z-]+\.jpg$/);
+      expect(room.photoFiles.length).toBeGreaterThan(1);
+      expect(room.photoFiles[0]).toBe(room.photoFile);
       expect(room.amenities.length).toBeGreaterThan(0);
       expect(room.capacity).toBeGreaterThan(0);
       expect(room.sizeM2).toBeGreaterThan(0);
       expect(room.hourlyPrice).toBeGreaterThan(0);
-      const data = await readFile(path.join(process.cwd(), room.photoFile));
-      expect(data.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
-      expect(data.byteLength).toBeGreaterThan(50_000);
+      for (const photoFile of room.photoFiles) {
+        const data = await readFile(path.join(process.cwd(), photoFile));
+        expect(data.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+        expect(data.byteLength).toBeGreaterThan(50_000);
+      }
     }
     expect(new Set(PRACTICE_ROOMS.map((room) => room.photoFile)).size).toBe(5);
   });
@@ -58,6 +62,8 @@ describe("practice-room catalog", () => {
     for (const room of Object.values(EXISTING_DEMO_ROOMS)) {
       expect(PRACTICE_ROOMS).toContain(room);
       expect(practiceRoomValues(room).photoUrl).toMatch(/^\/rooms\/.*-practice\.jpg$/);
+      expect(practiceRoomValues(room).photoUrls.length).toBeGreaterThan(1);
+      expect(practiceRoomValues(room).photoUrls[0]).toBe(practiceRoomValues(room).photoUrl);
     }
   });
 

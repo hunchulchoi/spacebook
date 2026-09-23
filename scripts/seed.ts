@@ -83,12 +83,13 @@ async function main() {
     } else {
       await db
         .update(schema.rooms)
-        .set({ name: spec.name, photoUrl: spec.photoUrl, amenities: spec.amenities })
+        .set({ name: spec.name, photoUrl: spec.photoUrl, photoUrls: spec.photoUrls, amenities: spec.amenities })
         .where(eq(schema.rooms.id, found.id));
       seededRooms.set(room.discipline, {
         ...found,
         name: spec.name,
         photoUrl: spec.photoUrl,
+        photoUrls: spec.photoUrls,
         amenities: spec.amenities,
       });
       console.log("room specs synced:", found.id);

@@ -20,6 +20,7 @@ const MOCK_ROOM: RoomDetailData = {
   openHour: 9,
   closeHour: 22,
   photoUrl: "/rooms/dance-practice.jpg",
+  photoUrls: ["/rooms/dance-practice.jpg", "/rooms/studio-room.jpg", "/rooms/meeting-room-a.jpg"],
   amenities: ["전면 거울", "댄스 플로어", "블루투스 스피커"],
   bufferMinutes: 0,
 };
@@ -54,6 +55,29 @@ describe("RoomOffcanvas", () => {
     expect(screen.getByText(/36㎡/)).toBeDefined();
     expect(screen.getByText("전면 거울")).toBeDefined();
     expect(screen.getByText("댄스 플로어")).toBeDefined();
+  });
+
+  it("renders a decorative icon inside every spec chip", () => {
+    render(
+      <RoomOffcanvas
+        isOpen={true}
+        room={MOCK_ROOM}
+        onClose={vi.fn()}
+      />,
+    );
+
+    for (const label of ["최대 8명", "36㎡", "전면 거울", "댄스 플로어", "블루투스 스피커"]) {
+      const chip = screen.getByText(label);
+      expect(chip.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it("shows every photo attached to the room", () => {
+    render(<RoomOffcanvas isOpen room={MOCK_ROOM} onClose={vi.fn()} />);
+
+    const gallery = screen.getByRole("list", { name: "룸 사진" });
+    expect(gallery.querySelectorAll("img")).toHaveLength(3);
+    expect(gallery.querySelector('img[src="/rooms/meeting-room-a.jpg"]')).not.toBeNull();
   });
 
   it("animates the drawer entering from the right and fades in its backdrop", () => {
