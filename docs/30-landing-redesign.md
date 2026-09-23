@@ -11,10 +11,11 @@
 
 - Warm Ops 팔레트 + Pretendard 유지 (보라 AI 그라데이션 금지)
 - 아키타입: Warm Editorial × Editorial Split
-- Hero: Spacebook 브랜드를 `h1` 로 전면 배치, CTA → `/book`
+- Hero: 공연 연습실 사진을 전체 배경으로 적용하고 스크림 위에 Spacebook 브랜드와 CTA 배치
 - Features: 비대칭 bento (`md:col-span-7/5`), 3열 균등 카드 금지
 - Steps: 지그재그 번호 리스트
-- Floating glass nav, noise overlay, scroll reveal (`RevealRoot` + `data-reveal`)
+- 공통 `SiteNav`로 고객 페이지 헤더·검색·모바일 메뉴 통일, noise overlay와 scroll reveal (`RevealRoot` + `data-reveal`)
+- Features, Steps, Closing CTA, Footer의 세로 여백을 줄여 화면 밀도를 높임
 - CTA spring hover (`scale 1.02` / `0.98`, cubic-bezier 0.16,1,0.3,1)
 
 ### 2. `/book` 진입 폴리시
@@ -50,4 +51,3 @@
 | `components/reveal-root.tsx` | IntersectionObserver reveal |
 | `components/book-entry-header.tsx` | 예약 목록 헤더 |
 | `app/globals.css` | reveal / float keyframes |
-

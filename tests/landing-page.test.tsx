@@ -51,8 +51,16 @@ describe("LandingPage", () => {
   });
 
   it("uses local spacebook hero image instead of external picsum placeholder", () => {
-    expect(html).toContain('src="/spacebook-practice-hero.jpg"');
+    expect(html).toMatch(/background-image:[^"]*spacebook-practice-hero\.jpg/);
     expect(html).not.toContain("picsum.photos");
+  });
+
+  it("uses the shared customer header and navigation links", () => {
+    expect(html).toContain('aria-label="주 메뉴"');
+    expect(html).toContain('aria-label="모바일 메뉴"');
+    expect(html).toContain('aria-label="연습실 검색"');
+    expect(html).toContain('href="/book/lookup"');
+    expect(html).not.toContain('aria-label="랜딩 메뉴"');
   });
 
   it("describes music practice spaces instead of generic rentals", () => {
@@ -74,8 +82,14 @@ describe("LandingPage", () => {
 
   it("keeps high contrast fills and photo scrims stable in either theme", () => {
     expect(html).toContain("bg-inverse-surface");
-    expect(html).toContain("from-scrim/60");
+    expect(html).toContain("from-scrim/85");
     expect(html).toContain("text-inverse-ink");
     expect(html).not.toContain("bg-ink px-6 py-10");
+  });
+
+  it("keeps landing sections compact without large empty spacing", () => {
+    expect(html).toContain("px-4 py-10 sm:px-6 md:py-12");
+    expect(html).toContain("space-y-6 md:space-y-8");
+    expect(html).not.toContain("py-16 sm:px-6 md:py-20");
   });
 });
