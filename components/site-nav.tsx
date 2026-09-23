@@ -50,6 +50,14 @@ export function SiteNav({
   const active = (href: string) => href === current;
   return (
     <>
+      {/* demo notice */}
+      <p
+        role="note"
+        className="bg-accent-soft px-4 py-1.5 text-center text-[12px] font-medium text-accent"
+      >
+        데모용 페이지입니다 — 실제 예약·결제는 처리되지 않습니다
+      </p>
+
       {/* desktop header */}
       <header className="sticky top-0 z-10 border-b border-border bg-surface">
         <div

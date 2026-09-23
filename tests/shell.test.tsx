@@ -115,6 +115,13 @@ describe("SiteNav", () => {
     expect(currentHrefs(html)).toHaveLength(0);
   });
 
+  it("shows a demo notice banner above the header", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
+    );
+    expect(html).toContain("데모");
+  });
+
   it("uses nav landmark and warm-ops classes, no raw palette classes", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
