@@ -204,7 +204,10 @@ describe("RoomOffcanvas", () => {
 
     // BookingStep controls should appear inside offcanvas
     expect(screen.getByRole("group", { name: "예약 방식" })).toBeDefined();
-    expect(screen.getByRole("group", { name: "날짜 선택" })).toBeDefined();
+    // hourly mode renders the date×time timetable grid
+    expect(
+      screen.getByRole("grid", { name: "날짜·시간 선택" }),
+    ).toBeDefined();
   });
 
   it("displays error message and calls onRetry when retry button is clicked", () => {

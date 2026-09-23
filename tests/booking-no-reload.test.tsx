@@ -200,10 +200,14 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
     mount(
       createElement(BookingStep, { ...props, dayStartsUtcMs: days14 }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /1\/8/ })); // day 2
+    fireEvent.click(
+      screen.getByRole("button", { name: /^화 · 1\/8$/ }),
+    ); // day 2
     expect(location.search).toContain("day=2");
     expect(
-      screen.getByRole("button", { name: /1\/8/ }).getAttribute("aria-pressed"),
+      screen
+        .getByRole("button", { name: /^화 · 1\/8$/ })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(chip("09:00")).toBeTruthy(); // slots re-rendered for that date
   });
@@ -218,6 +222,28 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
       screen.getByRole("button", { name: /1\/10/ }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.getByText("2명")).toBeTruthy();
+  });
+
+  it("clicking a cell in a later day's column selects it directly", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    mount(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        bookings: [],
+      }),
+    );
+    // day-3 (1/9) 10:00 cell → expands to the 2h minimum on that day
+    fireEvent.click(screen.getByRole("button", { name: /1\/9 10:00/ }));
+    expect(location.search).toContain("day=3");
+    expect(location.search).toContain(
+      `start=${encodeURIComponent(new Date(d0 + 3 * 24 * H + 10 * H).toISOString())}`,
+    );
+    expect(
+      screen.getByRole("button", { name: /^수 · 1\/9$/ }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
   });
 
   it("out-of-range day index falls back to today", () => {

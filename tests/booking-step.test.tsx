@@ -45,15 +45,70 @@ describe("BookingStep", () => {
         nowMs: d0,
       }),
     );
-    const group = h.match(
-      /aria-label="날짜 선택"[^>]*>([\s\S]*?)<\/div>/,
-    )?.[1] ?? "";
-    const chips = group.match(/<button/g)?.length ?? 0;
+    const thead = h.match(/<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1] ?? "";
+    const chips = thead.match(/<button/g)?.length ?? 0;
     expect(chips).toBe(14);
-    expect(group).toContain("오늘");
-    expect(group).toContain("내일");
+    expect(thead).toContain("오늘");
+    expect(thead).toContain("내일");
     // third day shows weekday + date instead of a relative label
-    expect(group).toContain("1/7");
+    expect(thead).toContain("1/7");
+  });
+
+  it("lays slots out as a timetable — a column per day, a row per 30-min slot", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        bookings: [],
+        nowMs: d0,
+      }),
+    );
+    expect(h).toContain('role="grid"');
+    // open 09:00–12:00 → 6 rows, each with a sticky time row-header
+    expect(h.match(/<th scope="row"/g)?.length).toBe(6);
+    // 14 day columns → 14 cells per row → 84 slot cells
+    expect(h.match(/data-chip-idx=/g)?.length).toBe(84);
+  });
+
+  it("cells in other day columns carry a date+time accessible label", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        bookings: [],
+        nowMs: d0,
+      }),
+    );
+    expect(h).toContain('aria-label="내일 · 1/7 09:00');
+  });
+
+  it("marks booked cells disabled across all day columns", () => {
+    const days14 = Array.from({ length: 14 }, (_, i) => d0 + i * 24 * H);
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        dayStartsUtcMs: days14,
+        nowMs: d0,
+        bookings: [
+          // day-2 (1/8) 10:00–11:00 booked
+          {
+            start: new Date(d0 + 2 * 24 * H + 10 * H).toISOString(),
+            end: new Date(d0 + 2 * 24 * H + 11 * H).toISOString(),
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    const cell = h.match(
+      /<button[^>]*data-day-idx="2"[^>]*data-chip-idx="2"[^>]*>/,
+    )?.[0] ?? "";
+    expect(cell).toContain("disabled");
+    const free = h.match(
+      /<button[^>]*data-day-idx="2"[^>]*data-chip-idx="0"[^>]*>/,
+    )?.[0] ?? "";
+    expect(free).not.toContain("disabled");
   });
 
   it("marks a fully-booked date chip as unavailable", () => {

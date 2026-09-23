@@ -154,6 +154,8 @@ export function BookingStep({
   /** selection exists but can't reach the 2h minimum */
   const [tooShort, setTooShort] = useState(false);
   const dragRef = useRef<{
+    /** day column the gesture started in — drags never cross days */
+    day: number;
     anchor: number;
     hover: number;
     moved: boolean;
@@ -161,7 +163,9 @@ export function BookingStep({
     prev: number[];
   } | null>(null);
   /** suppress the synthetic click that follows a drag release on a chip */
-  const suppressClick = useRef<{ idx: number; at: number } | null>(null);
+  const suppressClick = useRef<{ day: number; idx: number; at: number } | null>(
+    null,
+  );
   /** "push" marks a committed change (one history entry per user action);
    *  "replace" covers in-progress drags and party tweaks. */
   const navIntent = useRef<"push" | "replace">("replace");
@@ -210,16 +214,23 @@ export function BookingStep({
     [liveBookings],
   );
 
-  const slots = useMemo(
+  /** slot rows for every horizon day — the timetable renders them all */
+  const daySlots = useMemo(
     () =>
-      buildSlots({
-        openHour,
-        closeHour,
-        dayStartUtcMs: dayStart,
-        bookings: bookedIntervals,
-        nowMs: effDayIdx === 0 ? now : undefined,
-      }),
-    [openHour, closeHour, dayStart, bookedIntervals, effDayIdx, now],
+      days.map((d, i) =>
+        buildSlots({
+          openHour,
+          closeHour,
+          dayStartUtcMs: d,
+          bookings: bookedIntervals,
+          nowMs: i === 0 ? now : undefined,
+        }),
+      ),
+    [days, openHour, closeHour, bookedIntervals, now],
+  );
+  const slots = useMemo(
+    () => daySlots[effDayIdx] ?? [],
+    [daySlots, effDayIdx],
   );
 
   const packageStatus = useMemo(() => {
@@ -483,12 +494,42 @@ export function BookingStep({
     commitPick(nextChipPick(picked, i, slots));
   }
 
+  /** cell click: same-day behaves like a chip tap; another day's cell
+   *  switches the date and selects the slot in one action */
+  function onCellClick(day: number, i: number) {
+    const s = suppressClick.current;
+    if (s && s.day === day && s.idx === i && Date.now() - s.at < 500) {
+      suppressClick.current = null;
+      return;
+    }
+    suppressClick.current = null;
+    if (day !== effDayIdx) {
+      const target = daySlots[day] ?? [];
+      setDayIdx(day);
+      commitPick(nextChipPick([], i, target), target);
+      return;
+    }
+    tapChip(i);
+  }
+
   /** drag: pointerdown anchors, pointermove extends, pointerup commits */
   function onChipPointerDown(e: React.PointerEvent) {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chip-idx]");
     if (!el) return;
+    const day = Number(el.dataset.dayIdx ?? effDayIdx);
     const anchor = Number(el.dataset.chipIdx);
-    dragRef.current = { anchor, hover: anchor, moved: false, prev: picked };
+    if (day !== effDayIdx) {
+      setDayIdx(day);
+      navIntent.current = "push";
+      setCommitSeq((s) => s + 1);
+    }
+    dragRef.current = {
+      day,
+      anchor,
+      hover: anchor,
+      moved: false,
+      prev: day === effDayIdx ? picked : [],
+    };
     setNote(null);
   }
 
@@ -503,19 +544,24 @@ export function BookingStep({
         .elementFromPoint(e.clientX, e.clientY)
         ?.closest<HTMLElement>("[data-chip-idx]");
       if (!el) return;
+      // a drag stays in its own day column — bookings can't span days
+      if (Number(el.dataset.dayIdx ?? effDayIdx) !== d.day) return;
       const idx = Number(el.dataset.chipIdx);
       if (!d.moved && idx === d.anchor) return;
       d.moved = true;
       d.hover = idx;
-      setPicked(dragPick(d.anchor, idx, slots));
+      setPicked(dragPick(d.anchor, idx, daySlots[d.day] ?? []));
     };
     const up = () => {
       const d = dragRef.current;
       dragRef.current = null;
       if (d?.moved) {
         // the click that follows a release on a chip must not re-pick it
-        suppressClick.current = { idx: d.hover, at: Date.now() };
-        commitPick(dragPick(d.anchor, d.hover, slots));
+        suppressClick.current = { day: d.day, idx: d.hover, at: Date.now() };
+        commitPick(
+          dragPick(d.anchor, d.hover, daySlots[d.day] ?? []),
+          daySlots[d.day] ?? [],
+        );
       }
     };
     const cancel = () => {
@@ -535,30 +581,79 @@ export function BookingStep({
       window.removeEventListener("pointercancel", cancel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slots]);
+  }, [daySlots]);
 
-  function onChipClick(i: number) {
-    const s = suppressClick.current;
-    if (s && s.idx === i && Date.now() - s.at < 500) {
-      suppressClick.current = null;
-      return;
+  /** grid keyboard nav: ↑↓ move between free slots in the column,
+   *  ←→ jump to the same time on the adjacent day */
+  function onCellKeyDown(e: React.KeyboardEvent, day: number, i: number) {
+    const list = daySlots[day] ?? [];
+    const focusCell = (d2: number, j2: number) =>
+      document
+        .querySelector<HTMLElement>(
+          `[data-day-idx="${d2}"][data-chip-idx="${j2}"]`,
+        )
+        ?.focus();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const dir = e.key === "ArrowDown" ? 1 : -1;
+      let j = i + dir;
+      while (j >= 0 && j < list.length && list[j].taken) j += dir;
+      if (j >= 0 && j < list.length) focusCell(day, j);
+    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const d2 = day + (e.key === "ArrowRight" ? 1 : -1);
+      if (d2 >= 0 && d2 < days.length) focusCell(d2, i);
     }
-    suppressClick.current = null;
-    tapChip(i);
   }
 
-  /** keyboard range nav: arrows move focus between free chips */
-  function onChipKeyDown(e: React.KeyboardEvent, i: number) {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const dir = e.key === "ArrowRight" ? 1 : -1;
-    let j = i + dir;
-    while (j >= 0 && j < slots.length && slots[j].taken) j += dir;
-    if (j >= 0 && j < slots.length) {
-      document
-        .querySelector<HTMLElement>(`[data-chip-idx="${j}"]`)
-        ?.focus();
-    }
+  /** date-strip button — shared by the grid header and the package picker */
+  function renderDayButton(d: number, i: number) {
+    const win = roomDayWindowMs(d, openHour, closeHour);
+    const free = hasFreeRunMs(
+      {
+        // today: only the remaining hours count toward availability
+        from: i === 0 ? Math.max(win.from, now) : win.from,
+        to: win.to,
+      },
+      bookingsMs,
+      bufferMinutes,
+    );
+    const top = i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d));
+    const md = kstMonthDay(d);
+    return (
+      <button
+        key={d}
+        type="button"
+        aria-pressed={effDayIdx === i}
+        aria-label={`${top} · ${md}`}
+        data-day-idx={i}
+        data-available={free}
+        onClick={() => {
+          navIntent.current = "push";
+          setCommitSeq((s) => s + 1);
+          setDayIdx(i);
+          setPicked([]);
+          setNote(null);
+          setTooShort(false);
+        }}
+        className={`flex min-h-[44px] w-full min-w-[52px] shrink-0 flex-col items-center justify-center rounded-chip border px-2 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+          effDayIdx === i
+            ? "border-accent bg-accent-soft text-accent"
+            : "border-border bg-surface text-muted"
+        }`}
+      >
+        <span className="text-[11px] font-medium leading-tight">{top}</span>
+        <span className="text-[13px] font-medium tabular-nums leading-tight">
+          {md}
+        </span>
+        <span
+          aria-hidden="true"
+          className={`mt-1 h-1 w-1 rounded-full ${
+            free ? "bg-slot-available-ink" : "bg-border"
+          }`}
+        />
+      </button>
+    );
   }
 
   const pickedSet = new Set(picked);
@@ -638,64 +733,17 @@ export function BookingStep({
         )}
       </div>
 
-      {/* booking horizon — today through the full range, scrollable */}
-      <div
-        role="group"
-        aria-label="날짜 선택"
-        className="flex gap-1.5 overflow-x-auto pb-1"
-      >
-        {days.map((d, i) => {
-          const win = roomDayWindowMs(d, openHour, closeHour);
-          const free = hasFreeRunMs(
-            {
-              // today: only the remaining hours count toward availability
-              from: i === 0 ? Math.max(win.from, now) : win.from,
-              to: win.to,
-            },
-            bookingsMs,
-            bufferMinutes,
-          );
-          const top =
-            i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d));
-          const md = kstMonthDay(d);
-          return (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={effDayIdx === i}
-              aria-label={`${top} · ${md}`}
-              data-day-idx={i}
-              data-available={free}
-              onClick={() => {
-                navIntent.current = "push";
-                setCommitSeq((s) => s + 1);
-                setDayIdx(i);
-                setPicked([]);
-                setNote(null);
-                setTooShort(false);
-              }}
-              className={`flex min-h-[44px] min-w-[52px] shrink-0 flex-col items-center justify-center rounded-chip border px-2 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
-                effDayIdx === i
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-border bg-surface text-muted"
-              }`}
-            >
-              <span className="text-[11px] font-medium leading-tight">
-                {top}
-              </span>
-              <span className="text-[13px] font-medium tabular-nums leading-tight">
-                {md}
-              </span>
-              <span
-                aria-hidden="true"
-                className={`mt-1 h-1 w-1 rounded-full ${
-                  free ? "bg-slot-available-ink" : "bg-border"
-                }`}
-              />
-            </button>
-          );
-        })}
-      </div>
+      {/* package modes pick a day from the strip — hourly uses the
+          timetable header below */}
+      {mode !== "hourly" && (
+        <div
+          role="group"
+          aria-label="날짜 선택"
+          className="flex gap-1.5 overflow-x-auto pb-1"
+        >
+          {days.map((d, i) => renderDayButton(d, i))}
+        </div>
+      )}
 
       {/* in-place availability refresh — never a reload */}
       <div className="flex items-center justify-end gap-2 text-[12px] text-muted">
@@ -711,7 +759,8 @@ export function BookingStep({
         </button>
       </div>
 
-      {/* hourly slot chips */}
+      {/* hourly timetable — every horizon day as a column so open slots
+          are visible at a glance */}
       {mode === "hourly" ? (
         <section aria-label="시간 선택">
           <p className="mb-2 text-[13px] font-medium text-ink">
@@ -725,40 +774,87 @@ export function BookingStep({
               각 예약 후 {bufferMinutes}분 청소 버퍼가 적용됩니다
             </p>
           )}
-          {slots.every((s) => s.past) ? (
-            <p className="rounded-card border border-border bg-surface p-4 text-center text-[13px] text-muted">
+          {effDayIdx === 0 && slots.length > 0 && slots.every((s) => s.past) && (
+            <p className="mb-2 rounded-card border border-border bg-surface p-4 text-center text-[13px] text-muted">
               오늘은 예약 가능한 시간이 없습니다
             </p>
-          ) : (
+          )}
           <div
-            className="flex gap-1.5 overflow-x-auto pb-1 select-none"
-            role="group"
+            className="overflow-x-auto rounded-card border border-border bg-surface select-none"
             onPointerDown={onChipPointerDown}
           >
-            {slots.map((s, i) =>
-              s.past ? null : (
-              <button
-                key={s.start.getTime()}
-                type="button"
-                data-chip-idx={i}
-                disabled={s.taken}
-                aria-pressed={pickedSet.has(i)}
-                onClick={() => onChipClick(i)}
-                onKeyDown={(e) => onChipKeyDown(e, i)}
-                className={`min-h-[44px] shrink-0 rounded-chip border px-3 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
-                  s.taken
-                    ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink line-through"
-                    : pickedSet.has(i)
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-border bg-surface text-ink hover:border-accent"
-                }`}
-              >
-                {fmtHM(s.start)}
-              </button>
-              ),
-            )}
+            <table
+              role="grid"
+              aria-label="날짜·시간 선택"
+              className="w-full min-w-[640px] border-collapse"
+            >
+              <thead>
+                <tr>
+                  <th className="sticky left-0 z-10 w-12 bg-surface p-1 text-left text-[11px] font-medium text-muted">
+                    시간
+                  </th>
+                  {days.map((d, i) => (
+                    <th key={d} scope="col" className="p-1 align-top">
+                      {renderDayButton(d, i)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {(daySlots[0] ?? []).map((s0, row) => (
+                  <tr key={s0.start.getTime()}>
+                    <th
+                      scope="row"
+                      className="sticky left-0 z-10 bg-surface px-1 text-right text-[10px] font-normal tabular-nums text-muted"
+                    >
+                      {fmtHM(s0.start)}
+                    </th>
+                    {days.map((d, i) => {
+                      const s = daySlots[i]?.[row];
+                      const active = i === effDayIdx;
+                      const label = `${
+                        i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d))
+                      } · ${kstMonthDay(d)} ${s ? fmtHM(s.start) : ""}`;
+                      return (
+                        <td key={d} className="p-0.5">
+                          {s && !s.past ? (
+                            <button
+                              type="button"
+                              data-day-idx={i}
+                              data-chip-idx={row}
+                              disabled={s.taken}
+                              aria-pressed={active ? pickedSet.has(row) : undefined}
+                              aria-label={
+                                active
+                                  ? undefined
+                                  : `${label}${s.taken ? " · 예약됨" : " · 예약 가능"}`
+                              }
+                              onClick={() => onCellClick(i, row)}
+                              onKeyDown={(e) => onCellKeyDown(e, i, row)}
+                              className={`block h-7 w-full min-w-[44px] rounded text-[10px] tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+                                s.taken
+                                  ? `cursor-not-allowed bg-slot-booked-bg ${active ? "text-slot-booked-ink line-through" : ""}`
+                                  : active && pickedSet.has(row)
+                                    ? "bg-accent-soft text-accent outline-1 outline-accent"
+                                    : "bg-slot-available-bg hover:bg-accent-soft hover:text-accent"
+                              }`}
+                            >
+                              {active ? fmtHM(s.start) : ""}
+                            </button>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="block h-7 w-full"
+                            />
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          )}
           {note && (
             <p
               role="status"
