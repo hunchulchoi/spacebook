@@ -1,27 +1,49 @@
-# 배포 — 태그 기반 Portainer 재배포
+# 배포 — Portainer GitOps (webhook 기반)
 
-## 프로세스
+## 실제 동작 (2026-09-23 검증)
 
-- `main`에 커밋/푸시는 개발 이력만 갱신한다 — 배포 트리거가 아님.
-- `v*` 형식 태그 푸시 시 최신 태그 기준으로 배포된다.
-- 배포가 완료되면 Portainer가 스택을 자동 재배포(redeploy)한다.
+Portainer 스택 `spacebook` (id 15) 설정을 확인한 결과:
+
+- **Repository reference: `refs/heads/main`** — 태그가 아니라 main 브랜치를 추적
+- **Auto-update: webhook** (`Interval` 비어있음 = 폴링 없음)
+- 웹훅 URL: Portainer UI → Stack → spacebook → Webhook 에서 확인
+  (`/api/stacks/webhooks/<uuid>` — 외부 노출/커밋 금지)
+- 커밋 해시가 바뀌지 않으면 Portainer가 재배포를 스킵한다
+  (같은 커밋에 태그만 추가 → pull 후 hash 동일 → 아무 일도 안 일어남)
+
+즉 **태그 푸시만으로는 리빌드되지 않는다**. 배포 트리거는 main에 새
+커밋이 들어오는 것이다 (Forgejo 측 webhook이 Portainer webhook을 호출하는
+경우 push 즉시, 아니면 Portainer UI의 Redeploy / webhook URL 수동 호출).
 
 ## 릴리스 절차
 
 ```bash
-git tag v0.x.y          # 최신 태그 = 배포 단위
-git push origin v0.x.y  # 또는 git push --tags
+git push origin main                  # main에 새 커밋 → (webhook 설정 시) 자동 재배포
+git tag v0.x.y && git push origin v0.x.y   # 태그는 배포 단위 표시용 마커
 ```
 
-태그는 `v*` 패턴(semver 권장: `v0.1.0`, `v0.2.0` …)만 배포 대상이다.
-태그 없이 커밋만 올라간 변경은 배포되지 않는다.
+태그는 "어떤 커밋이 배포됐는지" 추적하는 표시다. 실제 배포 대상은 항상
+main HEAD이므로, main push 후 태그를 붙이는 순서가 자연스럽다.
 
-## 주의
+## 수동 재배포
 
-- 이전 태그를 다시 밀어도 "최신 태그" 기준으로만 배포된다 — 롤백은 새
-  태그(`v0.x.y+1`) 또는 리버트 커밋 + 새 태그로 처리한다.
-- 배포 전 `npm test` / `npm run build` 통과를 확인한다(배포 대상은 태그
-  시점의 커밋이므로 태그 전에 검증 필수).
+- Portainer UI → Stacks → spacebook → **Pull and redeploy**
+- 또는 스택 webhook URL에 `POST` (204 응답 = 수락)
+
+## 배포 검증
+
+```bash
+# 컨테이너 재생성 시각 확인
+docker inspect spacebook-app-1 --format '{{.State.StartedAt}}'
+# Portainer 배포 로그
+docker logs portainer --since 10m | grep -iE 'spacebook|stack'
+```
+
+## 배포 전 체크
+
+- `npm test` 통과 (DB 의존 테스트는 컨테이너 네트워크 외부에서 스킵됨)
+- `npm run build` 통과 — clean worktree에서 `npm ci && npm run build`로
+  재현하면 lockfile 누락 의존성도 잡힌다
 
 ## 트러블슈팅
 

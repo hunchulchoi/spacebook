@@ -29,13 +29,14 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy (tag → Portainer)
+## Deploy (main push → Portainer)
 
-`v*` 태그 푸시 시 최신 태그가 배포되며, 배포 완료 후 Portainer가 스택을
-자동 재배포합니다. 커밋만으로는 배포되지 않습니다.
+Portainer 스택이 `refs/heads/main`을 webhook으로 추적합니다. main에 새
+커밋이 push되면 자동 재빌드/재배포됩니다. `v*` 태그는 배포 단위 표시용
+마커이며, 태그만으로는 재배포되지 않습니다.
 
 ```bash
-git tag v0.x.y && git push origin v0.x.y
+git push origin main && git tag v0.x.y && git push origin v0.x.y
 ```
 
 자세한 내용은 `docs/28-deployment.md` 참조.
