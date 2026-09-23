@@ -34,6 +34,9 @@ declare global {
           getLat: () => number;
           getLng: () => number;
         };
+        LatLngBounds: new () => {
+          extend: (latlng: unknown) => void;
+        };
         Map: new (
           container: HTMLElement,
           options: { center: unknown; level: number },
@@ -41,6 +44,7 @@ declare global {
           setCenter: (latlng: unknown) => void;
           panTo: (latlng: unknown) => void;
           setLevel: (level: number) => void;
+          setBounds: (bounds: unknown) => void;
           relayout: () => void;
         };
         Marker: new (options: {
@@ -70,6 +74,7 @@ interface KakaoMapInstance {
   setCenter: (latlng: unknown) => void;
   panTo: (latlng: unknown) => void;
   setLevel: (level: number) => void;
+  setBounds: (bounds: unknown) => void;
   relayout: () => void;
 }
 
@@ -209,6 +214,16 @@ export function KakaoBranchMap({
         level: 7,
       });
       mapInstanceRef.current = map;
+      // Branches are spread across Seoul (e.g. 강남~홍대 ~10km), so a fixed
+      // zoom level can push other markers off-screen. Fit bounds to all of them.
+      if (branches.length > 1) {
+        const bounds = new kakao.maps.LatLngBounds();
+        branches.forEach((branch) => {
+          const bCoords = getBranchCoordinates(branch);
+          bounds.extend(new kakao.maps.LatLng(bCoords.lat, bCoords.lng));
+        });
+        map.setBounds(bounds);
+      }
     } else {
       mapInstanceRef.current.panTo(center);
     }

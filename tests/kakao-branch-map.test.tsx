@@ -178,6 +178,7 @@ describe("KakaoBranchMap", () => {
       panTo: vi.fn(),
       setLevel: vi.fn(),
       relayout: vi.fn(),
+      setBounds: vi.fn(),
     };
     const MapConstructor = vi.fn(function (this: unknown) {
       return mapMock;
@@ -194,6 +195,10 @@ describe("KakaoBranchMap", () => {
     const CustomOverlayConstructor = vi.fn(function (this: unknown) {
       return overlayMock;
     });
+    const boundsMock = { extend: vi.fn() };
+    const LatLngBoundsConstructor = vi.fn(function (this: unknown) {
+      return boundsMock;
+    });
 
     type KakaoMaps = NonNullable<Window["kakao"]>["maps"];
 
@@ -201,6 +206,7 @@ describe("KakaoBranchMap", () => {
       maps: {
         load: (cb: () => void) => cb(),
         LatLng: LatLngConstructor as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: LatLngBoundsConstructor as unknown as KakaoMaps["LatLngBounds"],
         Map: MapConstructor as unknown as KakaoMaps["Map"],
         Marker: vi.fn() as unknown as KakaoMaps["Marker"],
         CustomOverlay: CustomOverlayConstructor as unknown as KakaoMaps["CustomOverlay"],
@@ -218,6 +224,9 @@ describe("KakaoBranchMap", () => {
 
     expect(MapConstructor).toHaveBeenCalled();
     expect(CustomOverlayConstructor).toHaveBeenCalledTimes(MOCK_BRANCHES.length);
+    // 모든 지점 마커가 뷰포트 안에 들어오도록 bounds를 맞춰야 한다
+    expect(boundsMock.extend).toHaveBeenCalledTimes(MOCK_BRANCHES.length);
+    expect(mapMock.setBounds).toHaveBeenCalledWith(boundsMock);
 
     // Toggle collapse then expand to verify relayout is called
     const toggleBtn = screen.getByRole("button", { name: "지도 접기" });
@@ -226,6 +235,68 @@ describe("KakaoBranchMap", () => {
 
     expect(mapMock.relayout).toHaveBeenCalled();
     expect(mapMock.setCenter).toHaveBeenCalled();
+
+    delete window.kakao;
+  });
+
+  it("fits the map viewport to all branch coordinates so no marker is off-screen", () => {
+    const setBounds = vi.fn();
+    const extendedLatLngs: { lat: number; lng: number }[] = [];
+    const boundsMock = {
+      extend: vi.fn((latlng: { getLat: () => number; getLng: () => number }) => {
+        extendedLatLngs.push({ lat: latlng.getLat(), lng: latlng.getLng() });
+      }),
+    };
+
+    type KakaoMaps = NonNullable<Window["kakao"]>["maps"];
+
+    window.kakao = {
+      maps: {
+        load: (cb: () => void) => cb(),
+        LatLng: function (
+          this: { getLat: () => number; getLng: () => number },
+          lat: number,
+          lng: number,
+        ) {
+          this.getLat = () => lat;
+          this.getLng = () => lng;
+        } as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: vi.fn(function (this: unknown) {
+          return boundsMock;
+        }) as unknown as KakaoMaps["LatLngBounds"],
+        Map: vi.fn(function (this: unknown) {
+          return {
+            setCenter: vi.fn(),
+            panTo: vi.fn(),
+            setLevel: vi.fn(),
+            relayout: vi.fn(),
+            setBounds,
+          };
+        }) as unknown as KakaoMaps["Map"],
+        Marker: vi.fn() as unknown as KakaoMaps["Marker"],
+        CustomOverlay: vi.fn(function (this: unknown) {
+          return { setMap: vi.fn() };
+        }) as unknown as KakaoMaps["CustomOverlay"],
+        event: { addListener: vi.fn() },
+      },
+    };
+
+    render(
+      <KakaoBranchMap
+        branches={MOCK_BRANCHES}
+        selectedBranchId="b-gangnam"
+        kakaoJsKey="test-key"
+      />,
+    );
+
+    expect(setBounds).toHaveBeenCalledWith(boundsMock);
+    expect(extendedLatLngs).toEqual(
+      expect.arrayContaining(
+        MOCK_BRANCHES.map((b) =>
+          expect.objectContaining({ lat: b.latitude, lng: b.longitude }),
+        ),
+      ),
+    );
 
     delete window.kakao;
   });
@@ -269,6 +340,9 @@ describe("KakaoBranchMap", () => {
       maps: {
         load: (cb: () => void) => cb(),
         LatLng: LatLngConstructor as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: vi.fn(function (this: unknown) {
+          return { extend: vi.fn() };
+        }) as unknown as KakaoMaps["LatLngBounds"],
         Map: MapConstructor as unknown as KakaoMaps["Map"],
         Marker: vi.fn() as unknown as KakaoMaps["Marker"],
         CustomOverlay: CustomOverlayConstructor as unknown as KakaoMaps["CustomOverlay"],
