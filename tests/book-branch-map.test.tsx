@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import BookPage from "@/app/(customer)/book/page";
 import { createDb, schema } from "@/db";
 import { eq } from "drizzle-orm";
@@ -112,5 +113,46 @@ describe("/book redirect to /branch/[slug]", () => {
     }
     expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
     expect(digest).not.toContain("room=");
+  });
+
+  it("accepts a branch slug in ?branch, not only ids", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({ branch: "잠실테스트" }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toMatch(/NEXT_REDIRECT/);
+    expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
+  });
+
+  it("shows branch guidance instead of silently redirecting on an unknown ?branch", async () => {
+    const el = await BookPage({
+      searchParams: Promise.resolve({ branch: "bogus" }),
+    });
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain("지점을 찾을 수 없습니다");
+    // recovery links to every real branch — no silent 강남 fallback
+    expect(html).toContain(
+      `href="/branch/${encodeURIComponent("강남테스트")}"`,
+    );
+    expect(html).toContain(
+      `href="/branch/${encodeURIComponent("잠실테스트")}"`,
+    );
+  });
+
+  it("keeps ?room on the guidance link for the branch that owns it", async () => {
+    const el = await BookPage({
+      searchParams: Promise.resolve({ branch: "bogus", room: roomBId }),
+    });
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain(
+      `href="/branch/${encodeURIComponent("잠실테스트")}?room=${roomBId}"`,
+    );
+    expect(html).not.toContain(
+      `href="/branch/${encodeURIComponent("강남테스트")}?room=`,
+    );
   });
 });
