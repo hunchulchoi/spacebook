@@ -2,7 +2,7 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
-import { PRACTICE_ROOMS, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
+import { PRACTICE_ROOMS, isKnownDemoPhoto, practiceRoomValues, publicPracticePhotoBase, selectExistingPracticeRoom } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -22,6 +22,16 @@ async function main() {
     .where(inArray(schema.branches.name, [BRANCH_NAME, "spacebook-seed-gangnam"]))
     .orderBy(schema.branches.createdAt);
 
+  const existingRooms = branch
+    ? await db.select().from(schema.rooms).where(eq(schema.rooms.branchId, branch.id))
+    : [];
+  if (
+    existingRooms.length > 0 &&
+    !existingRooms.some((room) => isKnownDemoPhoto(`${branch!.name}/${room.name}`, room.photoUrl))
+  ) {
+    throw new Error("existing branch has no recognized demo rooms; refusing to seed over operator data");
+  }
+
   if (!branch) {
     [branch] = await db
       .insert(schema.branches)
@@ -36,11 +46,6 @@ async function main() {
     console.log("branch exists:", branch.id);
   }
 
-  const existingRooms = await db
-    .select()
-    .from(schema.rooms)
-    .where(eq(schema.rooms.branchId, branch.id));
-
   const seededRooms = new Map<string, typeof schema.rooms.$inferSelect>();
   const photoBase = publicPracticePhotoBase({
     S3_PUBLIC_URL: process.env.S3_PUBLIC_URL,
@@ -50,9 +55,7 @@ async function main() {
   });
   for (const room of PRACTICE_ROOMS) {
     const spec = practiceRoomValues(room, photoBase);
-    const found = existingRooms.find(
-      (r) => r.name === room.name || ("legacyName" in room && r.name === room.legacyName),
-    );
+    const found = selectExistingPracticeRoom(branch.name, existingRooms, room);
     if (!found) {
       const [created] = await db
         .insert(schema.rooms)

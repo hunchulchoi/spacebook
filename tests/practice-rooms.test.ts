@@ -9,6 +9,9 @@ import {
   planPracticeRoomUpdates,
   publicPracticePhotoBase,
   legacyPracticeBranchAliases,
+  isKnownDemoPhoto,
+  selectExistingPracticeRoom,
+  selectLegacyPracticeBranch,
 } from "@/lib/practice-rooms";
 
 describe("practice-room catalog", () => {
@@ -99,6 +102,46 @@ describe("practice-room catalog", () => {
       .toBe("http://cdn.example/media/spacebook");
     expect(publicPracticePhotoBase({ S3_PUBLIC_URL: "http://s3.devfor.link", MINIO_BUCKET: "spacebook" }))
       .toBe("https://s3.devfor.link/spacebook");
+    expect(publicPracticePhotoBase({
+      S3_PUBLIC_URL: "https://wrong.example",
+      MINIO_PUBLIC_URL: "https://cdn.example/media",
+      MINIO_BUCKET: "spacebook",
+    })).toBe("https://cdn.example/media/spacebook");
+  });
+
+  it("identifies demo rooms by known image provenance, not name alone", () => {
+    expect(isKnownDemoPhoto("강남점/A룸", "https://s3.devfor.link/spacebook/rooms/room-a.jpg")).toBe(true);
+    expect(isKnownDemoPhoto("legacy-jamsil/A룸", "/rooms/focus-room.jpg")).toBe(true);
+    expect(isKnownDemoPhoto("강남점/댄스 연습실", "/rooms/dance-practice.jpg")).toBe(true);
+    expect(isKnownDemoPhoto("강남점/A룸", "https://other.example/rooms/operator.jpg")).toBe(false);
+    expect(isKnownDemoPhoto("강남점/A룸", null)).toBe(false);
+  });
+
+  it("refuses to seed over a same-name operator room", () => {
+    const room = PRACTICE_ROOMS[0];
+    expect(() => selectExistingPracticeRoom("강남점", [
+      { id: "operator", name: "A룸", photoUrl: "/rooms/operator.jpg" },
+    ], room)).toThrow(/non-demo/);
+    expect(selectExistingPracticeRoom("강남점", [
+      { id: "demo", name: "A룸", photoUrl: "/rooms/room-a.jpg" },
+    ], room)?.id).toBe("demo");
+  });
+
+  it("reuses a Korean branch only when it contains a recognized demo room", () => {
+    const koreanOperator = {
+      id: "operator", name: "잠실점",
+      rooms: [{ name: "A룸", photoUrl: "/rooms/operator.jpg" }],
+    };
+    const source = { id: "source", name: "legacy-jamsil", rooms: [] };
+    expect(selectLegacyPracticeBranch("legacy-jamsil", [koreanOperator, source])?.id)
+      .toBe("source");
+    expect(selectLegacyPracticeBranch("legacy-jamsil", [koreanOperator])).toBeUndefined();
+    const koreanDemo = {
+      id: "demo", name: "잠실점",
+      rooms: [{ name: "보컬 연습실", photoUrl: "/rooms/vocal-practice.jpg" }],
+    };
+    expect(selectLegacyPracticeBranch("legacy-jamsil", [koreanDemo, source])?.id)
+      .toBe("demo");
   });
 
   it("reuses Korean demo branches when importing legacy sample labels", () => {

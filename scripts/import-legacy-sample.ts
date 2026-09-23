@@ -18,7 +18,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { parseLedgerCsv } from "../lib/migration-report";
-import { LEGACY_PRACTICE_ROOMS, legacyPracticeBranchAliases, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
+import { LEGACY_PRACTICE_ROOMS, legacyPracticeBranchAliases, practiceRoomValues, publicPracticePhotoBase, selectExistingPracticeRoom, selectLegacyPracticeBranch } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -55,12 +55,21 @@ async function main() {
         .from(schema.branches)
         .where(inArray(schema.branches.name, aliases))
         .orderBy(schema.branches.createdAt);
-      let found = foundRows.find((branch) => branch.name === aliases[1]) ?? foundRows[0];
+      const branchesWithRooms = await Promise.all(foundRows.map(async (candidate) => ({
+        ...candidate,
+        rooms: await db
+          .select({ name: schema.rooms.name, photoUrl: schema.rooms.photoUrl })
+          .from(schema.rooms)
+          .where(eq(schema.rooms.branchId, candidate.id)),
+      })));
+      let found = selectLegacyPracticeBranch(name, branchesWithRooms);
       if (!found) {
-        [found] = await db
+        const [created] = await db
           .insert(schema.branches)
           .values({ name, address: "레거시 이관", phone: "02-000-0000" })
           .returning();
+        if (!created) throw new Error(`failed to create demo branch: ${name}`);
+        found = { ...created, rooms: [] };
       }
       branchCache.set(name, found.id);
     }
@@ -72,7 +81,7 @@ async function main() {
     const roomSpec = LEGACY_PRACTICE_ROOMS[key];
     const explicitMeta = roomSpec ? practiceRoomValues(roomSpec, photoBase) : undefined;
     if (!roomCache.has(key)) {
-      const [found] = await db
+      const foundRows = await db
         .select()
         .from(schema.rooms)
         .where(
@@ -82,6 +91,9 @@ async function main() {
           ),
         )
         .orderBy(schema.rooms.createdAt);
+      const found = roomSpec
+        ? selectExistingPracticeRoom(bName, foundRows, roomSpec, room)
+        : foundRows[0];
       if (found) {
         // Only sample/legacy-named records are converted. Preserve their IDs and bookings.
         if (explicitMeta && (found.name === room || !found.photoUrl)) {

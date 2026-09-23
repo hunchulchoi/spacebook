@@ -104,6 +104,7 @@ describe("RoomCard client fallback behavior", () => {
 
     fireEvent.error(img);
     expect(img.getAttribute("src")).toBe("/spacebook-practice-hero.jpg");
+    expect(screen.getByText("시연 이미지")).toBeDefined();
   });
 
   it("secondary fallback: demo image failure gracefully transitions to text placeholder", async () => {

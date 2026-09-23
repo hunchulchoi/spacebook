@@ -102,7 +102,7 @@ export function publicPracticePhotoBase(env: {
   S3_BUCKET?: string;
 }) {
   const endpoint = new URL(
-    env.S3_PUBLIC_URL ?? env.MINIO_PUBLIC_URL ?? "https://s3.devfor.link",
+    env.MINIO_PUBLIC_URL ?? env.S3_PUBLIC_URL ?? "https://s3.devfor.link",
   );
   if (endpoint.hostname === "s3.devfor.link") endpoint.protocol = "https:";
   return `${endpoint.toString().replace(/\/+$/, "")}/${env.MINIO_BUCKET ?? env.S3_BUCKET ?? "spacebook"}`;
@@ -118,6 +118,61 @@ export function practiceRoomValues(room: PracticeRoom, photoBase?: string) {
     photoUrl: photoBase ? `${photoBase.replace(/\/+$/, "")}${photoPath}` : photoPath,
     amenities: [...room.amenities],
   };
+}
+
+export function isKnownDemoPhoto(key: string, photoUrl: string | null) {
+  if (!photoUrl) return false;
+  const slash = key.indexOf("/");
+  if (slash < 0) return false;
+  const branchName = key.slice(0, slash);
+  const roomName = key.slice(slash + 1);
+  const koreanBranch = legacyPracticeBranchAliases(branchName).at(-1);
+  const entry = Object.entries(EXISTING_DEMO_ROOMS).find(
+    ([knownKey, room]) =>
+      knownKey === `${koreanBranch}/${roomName}` ||
+      (knownKey.startsWith(`${koreanBranch}/`) && room.name === roomName),
+  );
+  if (!entry) return false;
+  const [knownKey, room] = entry;
+  const originalPhoto = ORIGINAL_DEMO_PHOTOS[knownKey];
+  const newPhoto = room.photoFile.split("/").at(-1);
+  return [originalPhoto, newPhoto].some((file) => photoUrl.endsWith(`/rooms/${file}`));
+}
+
+export function selectExistingPracticeRoom<T extends {
+  name: string;
+  photoUrl: string | null;
+}>(
+  branchName: string,
+  rows: readonly T[],
+  room: PracticeRoom,
+  sourceName?: string,
+): T | undefined {
+  const allowedNames = [room.name, sourceName, "legacyName" in room ? room.legacyName : undefined];
+  const candidates = rows.filter((row) => allowedNames.includes(row.name));
+  const recognized = candidates.filter((row) =>
+    isKnownDemoPhoto(`${branchName}/${row.name}`, row.photoUrl),
+  );
+  if (candidates.length > 0 && recognized.length === 0) {
+    throw new Error(`room name collides with non-demo data: ${branchName}/${room.name}`);
+  }
+  if (recognized.length > 1) {
+    throw new Error(`ambiguous demo rooms: ${branchName}/${room.name}`);
+  }
+  return recognized[0];
+}
+
+export function selectLegacyPracticeBranch<T extends {
+  name: string;
+  rooms: readonly { name: string; photoUrl: string | null }[];
+}>(sourceName: string, branches: readonly T[]): T | undefined {
+  const aliases = legacyPracticeBranchAliases(sourceName);
+  const korean = aliases[1];
+  return branches.find((branch) =>
+    branch.name === korean && branch.rooms.some((room) =>
+      isKnownDemoPhoto(`${branch.name}/${room.name}`, room.photoUrl),
+    ),
+  ) ?? branches.find((branch) => branch.name === sourceName);
 }
 
 export function planPracticeRoomUpdates<T extends { id: string; branchName: string; name: string; photoUrl: string | null }>(
@@ -143,12 +198,7 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
     if (!entry) continue;
 
     const [key, room] = entry;
-    const originalPhoto = ORIGINAL_DEMO_PHOTOS[key];
-    const newPhoto = room.photoFile.split("/").at(-1);
-    if (
-      !row.photoUrl ||
-      ![originalPhoto, newPhoto].some((file) => row.photoUrl!.endsWith(`/rooms/${file}`))
-    ) {
+    if (!isKnownDemoPhoto(sourceKey, row.photoUrl)) {
       throw new Error(`unrecognized photo for practice room: ${key}`);
     }
     if (selected.has(key)) {
