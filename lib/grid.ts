@@ -1,6 +1,6 @@
 import type { BookingStatus } from "@/db/schema";
 
-export type CellStatus = "available" | "buffer" | BookingStatus;
+export type CellStatus = "available" | "buffer" | "closed" | BookingStatus;
 
 export interface GridBooking {
   id: string;
@@ -89,6 +89,11 @@ export function buildDayGrid({
     capacity: number;
     hourlyPrice?: number;
     bufferMinutes?: number;
+    /** per-room hours override the grid-wide range — cells fully outside
+     *  them render as "closed" (used by the all-branches view, where
+     *  branches may open/close at different times) */
+    openHour?: number;
+    closeHour?: number;
   }[];
   bookings: GridBooking[];
   openHour: number;
@@ -100,13 +105,21 @@ export function buildDayGrid({
   return rooms.map((room) => {
     const roomBookings = bookings.filter((b) => b.roomId === room.id);
     const bufferMin = room.bufferMinutes ?? 0;
+    const roomOpen = dayStartUtcMs + (room.openHour ?? openHour) * 3600_000;
+    const roomClose = dayStartUtcMs + (room.closeHour ?? closeHour) * 3600_000;
     const cells: GridCell[] = [];
     for (
       let t = dayStartUtcMs + openHour * 3600_000;
       t < dayStartUtcMs + closeHour * 3600_000;
       t += step
     ) {
-      cells.push(cellStatus(t, Math.min(t + step, dayStartUtcMs + closeHour * 3600_000), roomBookings, bufferMin));
+      const end = Math.min(t + step, dayStartUtcMs + closeHour * 3600_000);
+      const cell = cellStatus(t, end, roomBookings, bufferMin);
+      cells.push(
+        cell.status === "available" && (end <= roomOpen || t >= roomClose)
+          ? { ...cell, status: "closed" }
+          : cell,
+      );
     }
     return {
       roomId: room.id,

@@ -29,13 +29,15 @@ export default async function AdminGridPage({
   const db = createDb();
 
   const branches = await db.select().from(schema.branches);
-  const branchId =
-    typeof sp.branch === "string" &&
-    branches.some((b) => b.id === sp.branch)
+  const allBranches = sp.branch === "all";
+  const branchId = allBranches
+    ? null
+    : typeof sp.branch === "string" &&
+        branches.some((b) => b.id === sp.branch)
       ? sp.branch
       : branches[0]?.id;
   const branch = branches.find((b) => b.id === branchId);
-  if (!branch) {
+  if (!allBranches && !branch) {
     return (
       <div className="rounded-card border border-border bg-surface p-6">
         <h1 className="text-[22px] font-semibold text-ink">
@@ -49,10 +51,13 @@ export default async function AdminGridPage({
   const dayOffset = Number.isInteger(Number(sp.day)) ? Number(sp.day) : 0;
   const dayStart = kstDayStart(dayOffset);
 
-  const rooms = await db
-    .select()
-    .from(schema.rooms)
-    .where(eq(schema.rooms.branchId, branch.id));
+  const branchOf = new Map(branches.map((b) => [b.id, b]));
+  const rooms = allBranches
+    ? await db.select().from(schema.rooms)
+    : await db
+        .select()
+        .from(schema.rooms)
+        .where(eq(schema.rooms.branchId, branch!.id));
 
   const bookings = await db
     .select({
@@ -75,7 +80,9 @@ export default async function AdminGridPage({
     )
     .where(
       and(
-        eq(schema.slotBookings.branchId, branch.id),
+        ...(allBranches
+          ? []
+          : [eq(schema.slotBookings.branchId, branch!.id)]),
         // cancelled rows included so the client diff can emit a
         // "cancelled" event — buildDayGrid ignores them for cells
         lt(schema.slotBookings.startAt, new Date(dayStart + DAY)),
@@ -93,20 +100,37 @@ export default async function AdminGridPage({
   const href = (bId: string, offset: number) =>
     `/admin/grid?branch=${bId}&day=${offset}`;
 
+  const chipCls = (on: boolean) =>
+    `shrink-0 rounded-chip border px-3 py-2 text-[13px] font-medium ${
+      on
+        ? "border-accent bg-accent-soft text-accent"
+        : "border-border bg-surface text-muted"
+    }`;
+
+  const openHour = allBranches
+    ? Math.min(...branches.map((b) => b.openHour))
+    : branch!.openHour;
+  const closeHour = allBranches
+    ? Math.max(...branches.map((b) => b.closeHour))
+    : branch!.closeHour;
+
   return (
     <div>
       {branches.length > 1 && (
         <div className="mb-4 flex gap-2 overflow-x-auto">
+          <a
+            href={href("all", dayOffset)}
+            aria-current={allBranches ? "true" : undefined}
+            className={chipCls(allBranches)}
+          >
+            전체지점
+          </a>
           {branches.map((b) => (
             <a
               key={b.id}
               href={href(b.id, dayOffset)}
-              aria-current={b.id === branch.id ? "true" : undefined}
-              className={`shrink-0 rounded-chip border px-3 py-2 text-[13px] font-medium ${
-                b.id === branch.id
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-border bg-surface text-muted"
-              }`}
+              aria-current={!allBranches && b.id === branch!.id ? "true" : undefined}
+              className={chipCls(!allBranches && b.id === branch!.id)}
             >
               {formatBranchKoreanName(b.name)}
             </a>
@@ -114,15 +138,22 @@ export default async function AdminGridPage({
         </div>
       )}
       <AdminDayGrid
-        branchId={branch.id}
-        rooms={rooms.map((r) => ({
-          id: r.id,
-          name: r.name,
-          capacity: r.capacity,
-          hourlyPrice: r.hourlyPrice,
-          extraPersonFeeHourly: r.extraPersonFeeHourly,
-          bufferMinutes: r.bufferMinutes,
-        }))}
+        branchId={allBranches ? "all" : branch!.id}
+        rooms={rooms.map((r) => {
+          const rb = branchOf.get(r.branchId);
+          return {
+            id: r.id,
+            name: allBranches && rb
+              ? `${formatBranchKoreanName(rb.name)} · ${r.name}`
+              : r.name,
+            capacity: r.capacity,
+            hourlyPrice: r.hourlyPrice,
+            extraPersonFeeHourly: r.extraPersonFeeHourly,
+            bufferMinutes: r.bufferMinutes,
+            openHour: rb?.openHour,
+            closeHour: rb?.closeHour,
+          };
+        })}
         bookings={bookings.map((b) => ({
           id: b.id,
           roomId: b.roomId,
@@ -138,10 +169,10 @@ export default async function AdminGridPage({
         }))}
         dayStartUtcMs={dayStart}
         dayLabel={dayLabel}
-        openHour={branch.openHour}
-        closeHour={branch.closeHour}
-        prevHref={href(branch.id, dayOffset - 1)}
-        nextHref={href(branch.id, dayOffset + 1)}
+        openHour={openHour}
+        closeHour={closeHour}
+        prevHref={href(allBranches ? "all" : branch!.id, dayOffset - 1)}
+        nextHref={href(allBranches ? "all" : branch!.id, dayOffset + 1)}
       />
       {rooms.length === 0 && (
         <p className="mt-4 rounded-card border border-border bg-surface p-4 text-center text-[13px] text-muted">

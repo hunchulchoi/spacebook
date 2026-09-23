@@ -90,10 +90,57 @@ describe("AdminDayGrid", () => {
     expect(gauge).toContain("50% 환불 가능 구간");
   });
 
+  it("renders 영업 외 for cells outside a room's own hours", () => {
+    const allBranchHtml = renderToStaticMarkup(
+      createElement(AdminDayGrid, {
+        ...props,
+        rooms: [
+          { ...props.rooms[0], openHour: 10, closeHour: 20 },
+          props.rooms[1],
+        ],
+      }),
+    );
+    expect(allBranchHtml).toContain("A룸 09:00 영업 외");
+    expect(allBranchHtml).toContain("A룸 10:00 예약됨");
+    expect(allBranchHtml).toContain("B룸 09:00 예약 가능");
+  });
+
   it("no raw palette classes, no native dialogs", () => {
     expect(html).not.toMatch(
       /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
     );
     expect(html).not.toMatch(/window\.(alert|confirm|prompt)/);
+  });
+});
+
+// --- DB-backed page render (skipped without DATABASE_URL) ---
+process.loadEnvFile?.();
+const runPage = process.env.DATABASE_URL ? describe : describe.skip;
+
+runPage("AdminGridPage 전체지점 (DB)", () => {
+  it("?branch=all shows the 전체지점 chip active and rooms from every branch", async () => {
+    const { default: Page } = await import(
+      "@/app/(admin)/admin/grid/page"
+    );
+    const html = renderToStaticMarkup(
+      await Page({ searchParams: Promise.resolve({ branch: "all" }) }),
+    );
+    expect(html).toContain("전체지점");
+    expect(html).toContain('href="/admin/grid?branch=all&amp;day=0"');
+    // active chip carries aria-current
+    expect(html).toMatch(
+      /<a[^>]*href="\/admin\/grid\?branch=all[^"]*"[^>]*aria-current="true"/,
+    );
+  });
+
+  it("keeps branch=all through the day prev/next links", async () => {
+    const { default: Page } = await import(
+      "@/app/(admin)/admin/grid/page"
+    );
+    const html = renderToStaticMarkup(
+      await Page({ searchParams: Promise.resolve({ branch: "all" }) }),
+    );
+    expect(html).toContain("branch=all&amp;day=-1");
+    expect(html).toContain("branch=all&amp;day=1");
   });
 });

@@ -45,6 +45,7 @@ const STATUS_CLS: Record<GridCell["status"], string> = {
   blocked: "border-slot-blocked-bg text-slot-blocked-ink bg-slot-blocked-bg",
   buffer: "border-dashed border-slot-buffer-ink bg-slot-buffer-bg text-slot-buffer-ink",
   cancelled: "border-border bg-canvas text-muted",
+  closed: "border-border bg-canvas text-muted",
 };
 
 const STATUS_LABEL: Record<GridCell["status"], string> = {
@@ -54,6 +55,7 @@ const STATUS_LABEL: Record<GridCell["status"], string> = {
   blocked: "차단됨",
   buffer: "청소 버퍼",
   cancelled: "취소됨",
+  closed: "영업 외",
 };
 
 export interface AdminDayGridProps {
@@ -65,6 +67,10 @@ export interface AdminDayGridProps {
     hourlyPrice: number;
     extraPersonFeeHourly?: number;
     bufferMinutes?: number;
+    /** per-room hours (all-branches view) — narrower than the grid's
+     *  openHour..closeHour range renders those cells as "closed" */
+    openHour?: number;
+    closeHour?: number;
   }[];
   bookings: (Omit<GridBooking, "start" | "end" | "updatedAt"> & {
     start: string;
@@ -511,7 +517,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       </div>
 
       <div className="mb-3 flex flex-wrap gap-3 text-[12px] text-muted">
-        {(["available", "confirmed", "in_use", "buffer", "blocked"] as const).map((s) => (
+        {(["available", "confirmed", "in_use", "buffer", "blocked", "closed"] as const).map((s) => (
           <span key={s} className="flex items-center gap-1.5">
             <span
               className={`inline-block h-3 w-3 rounded-sm border ${STATUS_CLS[s]}`}
@@ -670,6 +676,11 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                             setToast({
                               kind: "info",
                               message: `${fmtHM(cell.startMs)}–${fmtHM(cell.endMs)}은 직전 예약의 청소 버퍼입니다`,
+                            });
+                          } else if (cell.status === "closed") {
+                            setToast({
+                              kind: "info",
+                              message: `${fmtHM(cell.startMs)}–${fmtHM(cell.endMs)}은 해당 지점의 영업 외 시간입니다`,
                             });
                           } else {
                             setSelected(null);

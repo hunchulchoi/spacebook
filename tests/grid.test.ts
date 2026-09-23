@@ -169,3 +169,42 @@ describe("buildDayGrid", () => {
     expect(grid[0].cells[4].status).toBe("available"); // 11:00
   });
 });
+
+describe("per-room hours (전체지점 view)", () => {
+  it("marks cells fully outside a room's own hours as closed", () => {
+    const grid = buildDayGrid({
+      rooms: [{ ...roomA, openHour: 10, closeHour: 20 }],
+      bookings: [],
+      openHour: 9,
+      closeHour: 22,
+      dayStartUtcMs: day0,
+    });
+    const a = grid[0];
+    expect(a.cells[0].status).toBe("closed"); // 09:00 — room opens 10
+    expect(a.cells[1].status).toBe("available"); // 10:00
+    expect(a.cells[10].status).toBe("available"); // 19:00–20:00
+    expect(a.cells[11].status).toBe("closed"); // 20:00 — room closed at 20
+  });
+
+  it("bookings still render when they extend past the room's close hour", () => {
+    const grid = buildDayGrid({
+      rooms: [{ ...roomA, openHour: 10, closeHour: 20 }],
+      bookings: [bk("room-a", 19, 22)],
+      openHour: 9,
+      closeHour: 22,
+      dayStartUtcMs: day0,
+    });
+    expect(grid[0].cells[12].status).toBe("confirmed"); // 21:00 booking wins over closed
+  });
+
+  it("rooms without per-room hours use the grid-wide hours", () => {
+    const grid = buildDayGrid({
+      rooms: [roomB],
+      bookings: [],
+      openHour: 9,
+      closeHour: 11,
+      dayStartUtcMs: day0,
+    });
+    expect(grid[0].cells.every((c) => c.status === "available")).toBe(true);
+  });
+});
