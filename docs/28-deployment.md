@@ -2,18 +2,23 @@
 
 ## 실제 동작 (2026-09-23 검증)
 
-Portainer 스택 `spacebook` (id 15) 설정을 확인한 결과:
+Portainer 스택 `spacebook` (id 15) 설정:
 
 - **Repository reference: `refs/heads/main`** — 태그가 아니라 main 브랜치를 추적
-- **Auto-update: webhook** (`Interval` 비어있음 = 폴링 없음)
-- 웹훅 URL: Portainer UI → Stack → spacebook → Webhook 에서 확인
-  (`/api/stacks/webhooks/<uuid>` — 외부 노출/커밋 금지)
+- **Auto-update: webhook** (폴링 없음) — Forgejo repo webhook이
+  Portainer 스택 webhook (`/api/stacks/webhooks/<uuid>`) 을 push 이벤트로 호출
 - 커밋 해시가 바뀌지 않으면 Portainer가 재배포를 스킵한다
-  (같은 커밋에 태그만 추가 → pull 후 hash 동일 → 아무 일도 안 일어남)
+  (같은 커밋에 태그만 추가 → hash 동일 → 아무 일도 안 일어남)
 
-즉 **태그 푸시만으로는 리빌드되지 않는다**. 배포 트리거는 main에 새
-커밋이 들어오는 것이다 (Forgejo 측 webhook이 Portainer webhook을 호출하는
-경우 push 즉시, 아니면 Portainer UI의 Redeploy / webhook URL 수동 호출).
+즉 배포 트리거는 **main에 새 커밋 push**다. 태그는 배포 단위 표시용 마커.
+
+### Forgejo webhook 설정 이력
+
+`portainer.devfor.link`는 Tailscale CGNAT(100.81.112.127)로 resolve되어
+Forgejo 기본 `webhook.ALLOWED_HOST_LIST=external`에 막혔었다.
+choi-mini-s의 Forgejo에 `ALLOWED_HOST_LIST=external,100.64.0.0/10`을
+추가해 해결 (2026-09-23). tailnet 대역 전체 허용으로 향후 다른 서비스
+웹훅도 동일하게 동작한다.
 
 ## 릴리스 절차
 
