@@ -1,8 +1,25 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("demo room image", () => {
+  it("keeps room and hero photos within the shared download budget", async () => {
+    const roomFiles = await readdir(path.join(process.cwd(), "public/rooms"));
+    const photoFiles = [
+      ...roomFiles.filter((name) => name.endsWith(".jpg")).map((name) => `public/rooms/${name}`),
+      "public/spacebook-hero.jpg",
+      "public/spacebook-practice-hero.jpg",
+    ];
+    const sizes = await Promise.all(photoFiles.map(async (file) =>
+      (await stat(path.join(process.cwd(), file))).size,
+    ));
+
+    expect(Math.max(...sizes)).toBeLessThan(500_000);
+    expect(sizes.reduce((total, size) => total + size, 0)).toBeLessThan(4_500_000);
+    expect((await stat(path.join(process.cwd(), "public/spacebook-demo-room.png"))).size)
+      .toBeLessThan(1_500_000);
+  });
+
   it("ships a PNG image for the Spacebook demonstration", async () => {
     const image = await readFile(
       path.join(process.cwd(), "public/spacebook-demo-room.png"),

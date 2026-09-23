@@ -27,12 +27,14 @@
 모든 이미지는 Warm Ops 디자인 가이드라인에 맞춰 워터마크, 텍스트, 브랜드 로고, 인물을 일절 배제한 고해상도 건축 인테리어 포토그래피로 제작되었습니다.
 
 ### 1) 파일 목록
-* `public/spacebook-hero.jpg`: 랜딩 페이지 메인 히어로 전경 (서울 도심 통창 뷰, 885KB)
-* `public/rooms/meeting-room-a.jpg` (호환키 `room-a.jpg`): 6인 회의실 (22㎡, 715KB)
-* `public/rooms/seminar-room-b.jpg` (호환키 `room-b.jpg`): 10~12인 세미나룸 (45㎡, 732KB)
-* `public/rooms/studio-room.jpg`: 감성 촬영 & 파티 스튜디오 (28㎡, 861KB)
-* `public/rooms/focus-room.jpg`: 4인 집중 미팅룸 (18㎡, 724KB)
-* `public/spacebook-demo-room.png`: 표준 데모 룸 (1.8MB)
+* `public/spacebook-hero.jpg`: 랜딩 페이지 메인 히어로 전경 (서울 도심 통창 뷰, 약 381KB)
+* `public/rooms/meeting-room-a.jpg` (호환키 `room-a.jpg`): 6인 회의실 (22㎡, 약 221KB)
+* `public/rooms/seminar-room-b.jpg` (호환키 `room-b.jpg`): 10~12인 세미나룸 (45㎡, 약 235KB)
+* `public/rooms/studio-room.jpg`: 감성 촬영 & 파티 스튜디오 (28㎡, 약 301KB)
+* `public/rooms/focus-room.jpg`: 4인 집중 미팅룸 (18㎡, 약 218KB)
+* `public/spacebook-demo-room.png`: 표준 데모 룸 (약 1.46MB)
+
+2026-09-23 이미지 최적화: 모든 JPEG를 긴 변 최대 1,400px·품질 76으로 재압축하고 PNG 데모 사진을 1,400px로 축소했다. 14개 사진 총량은 9.77MB에서 4.80MB로 약 51% 감소했다. 동일한 스토리지 키에 업로드해 기존 룸 URL은 유지한다. 세부 내용은 [40-image-optimization.md](40-image-optimization.md)를 참조한다.
 
 ### 2) MinIO S3 및 로컬 이중화 구조 (`npm run assets:sync`)
 * **멱등적 동기화 스크립트 제공**: `scripts/sync-assets.ts`를 통해 `npm run assets:sync` 1회 실행으로 모든 에셋 자동 업로드 및 검증
