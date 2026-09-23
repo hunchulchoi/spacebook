@@ -23,6 +23,7 @@ export interface BookingFilters {
 }
 
 import { BOOKING_STATUS_LABEL, formatKst } from "@/lib/booking-labels";
+import { formatBranchKoreanName } from "@/lib/branches";
 export { BOOKING_STATUS_LABEL, formatKst };
 
 /** Table page size; export streams the full filtered set instead. */
@@ -171,7 +172,7 @@ export function bookingsToCsv(rows: BookingRow[]): string {
   const lines = rows.map((r) =>
     [
       r.id,
-      `[${r.branchName}] ${r.roomName}`,
+      `[${formatBranchKoreanName(r.branchName)}] ${r.roomName}`,
       formatKst(r.startAt),
       formatKst(r.endAt),
       r.guestName,

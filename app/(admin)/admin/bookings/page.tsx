@@ -7,6 +7,7 @@ import {
   BOOKING_STATUS_LABEL,
 } from "@/lib/admin-bookings";
 import { AdminBookingsTable } from "@/components/admin-bookings-table";
+import { formatBranchKoreanName } from "@/lib/branches";
 import { BOOKING_STATUSES } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -83,7 +84,7 @@ export default async function AdminBookingsPage({
               aria-current={b.id === filters.branchId ? "true" : undefined}
               className={chip(b.id === filters.branchId)}
             >
-              {b.name}
+              {formatBranchKoreanName(b.name)}
             </a>
           ))}
         </div>

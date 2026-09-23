@@ -1,6 +1,7 @@
 import { eq, and, lt, gt } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { AdminDayGrid } from "@/components/admin-day-grid";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +108,7 @@ export default async function AdminGridPage({
                   : "border-border bg-surface text-muted"
               }`}
             >
-              {b.name}
+              {formatBranchKoreanName(b.name)}
             </a>
           ))}
         </div>

@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   integer,
+  doublePrecision,
   timestamp,
   index,
   unique,
@@ -27,6 +28,8 @@ export const branches = pgTable("branches", {
   phone: text("phone").notNull().default(""),
   openHour: integer("open_hour").notNull().default(9),
   closeHour: integer("close_hour").notNull().default(22),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

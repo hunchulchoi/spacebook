@@ -1,5 +1,6 @@
 import type { BookingStatus } from "@/db/schema";
 import { BOOKING_STATUS_LABEL } from "@/lib/admin-bookings";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 export interface AdminBookingRow {
   id: string;
@@ -79,7 +80,7 @@ export function AdminBookingsTable({ rows }: { rows: AdminBookingRow[] }) {
               >
                 {r.id.slice(0, 8)}
               </td>
-              <td className={TD}>{r.branchName}</td>
+              <td className={TD}>{formatBranchKoreanName(r.branchName)}</td>
               <td className={TD}>{r.roomName}</td>
               <td className={`${TD} font-mono text-[12px]`}>{r.start}</td>
               <td className={`${TD} font-mono text-[12px]`}>{r.end}</td>

@@ -1,0 +1,125 @@
+import { describe, it, expect } from "vitest";
+import {
+  formatBranchKoreanName,
+  getBranchCoordinates,
+  isValidCoordinate,
+  DEFAULT_BRANCH_LOCATIONS,
+  SEOUL_CENTER_COORDINATES,
+} from "@/lib/branches";
+
+describe("branches helper", () => {
+  describe("formatBranchKoreanName", () => {
+    it("converts legacy English seed names to Korean branch names", () => {
+      expect(formatBranchKoreanName("spacebook-seed-gangnam")).toBe("강남점");
+      expect(formatBranchKoreanName("legacy-jamsil")).toBe("잠실점");
+      expect(formatBranchKoreanName("legacy-hongdae")).toBe("홍대점");
+      expect(formatBranchKoreanName("legacy-yeoksam")).toBe("역삼점");
+    });
+
+    it("preserves already Korean branch names", () => {
+      expect(formatBranchKoreanName("강남점")).toBe("강남점");
+      expect(formatBranchKoreanName("역삼점")).toBe("역삼점");
+      expect(formatBranchKoreanName("홍대입구역점")).toBe("홍대입구역점");
+      expect(formatBranchKoreanName("스페이스북 잠실점")).toBe("스페이스북 잠실점");
+    });
+
+    it("handles null or empty safely", () => {
+      expect(formatBranchKoreanName("")).toBe("");
+    });
+  });
+
+  describe("isValidCoordinate", () => {
+    it("accepts valid South Korea coordinates", () => {
+      expect(isValidCoordinate(37.497952, 127.027619)).toBe(true); // Seoul
+      expect(isValidCoordinate(33.4996, 126.5312)).toBe(true); // Jeju
+      expect(isValidCoordinate(35.1796, 129.0756)).toBe(true); // Busan
+    });
+
+    it("rejects null, undefined, NaN, or non-finite numbers", () => {
+      expect(isValidCoordinate(null, 127.0)).toBe(false);
+      expect(isValidCoordinate(37.5, undefined)).toBe(false);
+      expect(isValidCoordinate(NaN, 127.0)).toBe(false);
+      expect(isValidCoordinate(37.5, Infinity)).toBe(false);
+      expect(isValidCoordinate(-Infinity, 127.0)).toBe(false);
+    });
+
+    it("rejects coordinates outside South Korea", () => {
+      expect(isValidCoordinate(51.5074, -0.1278)).toBe(false); // London
+      expect(isValidCoordinate(40.7128, -74.006)).toBe(false); // New York
+      expect(isValidCoordinate(0, 0)).toBe(false); // Null Island
+    });
+  });
+
+  describe("getBranchCoordinates", () => {
+    it("returns stored latitude and longitude when valid in South Korea", () => {
+      const coords = getBranchCoordinates({
+        name: "임의지점",
+        latitude: 37.12345,
+        longitude: 127.12345,
+      });
+      expect(coords).toEqual({ lat: 37.12345, lng: 127.12345 });
+    });
+
+    it("rejects invalid/infinite coords and falls back to name matching", () => {
+      const coords = getBranchCoordinates({
+        name: "강남점",
+        latitude: Infinity,
+        longitude: NaN,
+      });
+      expect(coords.lat).toBeCloseTo(37.4979, 2);
+      expect(coords.lng).toBeCloseTo(127.0276, 2);
+    });
+
+    it("rejects overseas coords and falls back to default center", () => {
+      const coords = getBranchCoordinates({
+        name: "외딴지점",
+        latitude: -10.0,
+        longitude: 50.0,
+      });
+      expect(coords).toEqual(SEOUL_CENTER_COORDINATES);
+    });
+
+    it("falls back to known branch locations by Korean name or legacy name", () => {
+      const gangnam = getBranchCoordinates({ name: "강남점" });
+      expect(gangnam.lat).toBeCloseTo(37.4979, 2);
+      expect(gangnam.lng).toBeCloseTo(127.0276, 2);
+
+      const legacyGangnam = getBranchCoordinates({ name: "spacebook-seed-gangnam" });
+      expect(legacyGangnam.lat).toBeCloseTo(37.4979, 2);
+
+      const jamsil = getBranchCoordinates({ name: "잠실점" });
+      expect(jamsil.lat).toBeCloseTo(37.5132, 2);
+
+      const hongdae = getBranchCoordinates({ name: "홍대점" });
+      expect(hongdae.lat).toBeCloseTo(37.5568, 2);
+    });
+
+    it("prioritizes branch name match over address substring to prevent Gangnam-gu misattribution", () => {
+      // Yeoksam branch located in Gangnam-gu must resolve to Yeoksam coordinates, NOT Gangnam coordinates
+      const yeoksamInGangnamGu = getBranchCoordinates({
+        name: "역삼점",
+        address: "서울 강남구 테헤란로 152",
+      });
+      expect(yeoksamInGangnamGu.lat).toBeCloseTo(37.5006, 3);
+      expect(yeoksamInGangnamGu.lng).toBeCloseTo(127.0364, 3);
+    });
+
+    it("returns default Seoul center coordinates for unknown branch without coords", () => {
+      const unknown = getBranchCoordinates({ name: "알수없는외딴지점" });
+      expect(unknown.lat).toBeCloseTo(37.5665, 2);
+      expect(unknown.lng).toBeCloseTo(126.9779, 2);
+    });
+  });
+
+  describe("DEFAULT_BRANCH_LOCATIONS", () => {
+    it("defines valid coordinates within Seoul metropolitan area for primary branches", () => {
+      for (const [key, loc] of Object.entries(DEFAULT_BRANCH_LOCATIONS)) {
+        expect(loc.lat).toBeGreaterThan(37.4);
+        expect(loc.lat).toBeLessThan(37.7);
+        expect(loc.lng).toBeGreaterThan(126.8);
+        expect(loc.lng).toBeLessThan(127.2);
+        expect(loc.name).toBeTruthy();
+      }
+    });
+  });
+});

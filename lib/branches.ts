@@ -1,0 +1,139 @@
+export interface BranchLocation {
+  name: string;
+  lat: number;
+  lng: number;
+  address?: string;
+}
+
+/**
+ * Validates that latitude and longitude are finite numbers within the geographical
+ * bounds of South Korea (Lat 33.0°N ~ 39.0°N, Lng 124.0°E ~ 132.0°E).
+ */
+export function isValidCoordinate(
+  lat?: number | null,
+  lng?: number | null,
+): boolean {
+  if (lat == null || lng == null) return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return lat >= 33.0 && lat <= 39.0 && lng >= 124.0 && lng <= 132.0;
+}
+
+/** Standard Seoul coordinates for primary branches */
+export const DEFAULT_BRANCH_LOCATIONS: Record<string, BranchLocation> = {
+  강남: {
+    name: "강남점",
+    lat: 37.497952,
+    lng: 127.027619,
+    address: "서울 강남구 테헤란로 1",
+  },
+  역삼: {
+    name: "역삼점",
+    lat: 37.500622,
+    lng: 127.036495,
+    address: "서울 강남구 테헤란로 152",
+  },
+  잠실: {
+    name: "잠실점",
+    lat: 37.513261,
+    lng: 127.100134,
+    address: "서울 송파구 올림픽로 300",
+  },
+  홍대: {
+    name: "홍대점",
+    lat: 37.556826,
+    lng: 126.923788,
+    address: "서울 마포구 양화로 160",
+  },
+  성수: {
+    name: "성수점",
+    lat: 37.544583,
+    lng: 127.055964,
+    address: "서울 성동구 아차산로 100",
+  },
+  종로: {
+    name: "종로점",
+    lat: 37.570188,
+    lng: 126.98302,
+    address: "서울 종로구 종로 1",
+  },
+  마포: {
+    name: "마포점",
+    lat: 37.543888,
+    lng: 126.951555,
+    address: "서울 마포구 마포대로 53",
+  },
+};
+
+/** Default center coordinate (Seoul City Hall) when no branch match */
+export const SEOUL_CENTER_COORDINATES = {
+  lat: 37.566535,
+  lng: 126.977969,
+};
+
+/**
+ * Maps legacy English identifiers to clean Korean branch names.
+ * If the input is already Korean or not a known legacy key, it returns it as is.
+ */
+export function formatBranchKoreanName(name: string): string {
+  if (!name) return "";
+  const trimmed = name.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === "spacebook-seed-gangnam" || lower === "legacy-gangnam") {
+    return "강남점";
+  }
+  if (lower === "legacy-jamsil") {
+    return "잠실점";
+  }
+  if (lower === "legacy-hongdae") {
+    return "홍대점";
+  }
+  if (lower === "legacy-yeoksam") {
+    return "역삼점";
+  }
+
+  return trimmed;
+}
+
+/**
+ * Returns latitude and longitude for a branch record.
+ * Uses stored numeric coords if valid and finite, otherwise maps from known branch names.
+ */
+export function getBranchCoordinates(branch: {
+  name: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): { lat: number; lng: number } {
+  // 1. Stored valid coordinates have highest priority
+  if (isValidCoordinate(branch.latitude, branch.longitude)) {
+    return { lat: branch.latitude!, lng: branch.longitude! };
+  }
+
+  const koreanName = formatBranchKoreanName(branch.name);
+
+  // 2. Prioritize branch name matches first to avoid district false positives (e.g. '강남구' in address)
+  for (const [key, loc] of Object.entries(DEFAULT_BRANCH_LOCATIONS)) {
+    if (koreanName.includes(key)) {
+      return { lat: loc.lat, lng: loc.lng };
+    }
+  }
+
+  // 3. Fallback to address matches only if branch name does not match any preset
+  if (branch.address) {
+    // Sort keys by length descending to match more specific locations first (e.g. '역삼' before broader terms)
+    const sortedKeys = Object.keys(DEFAULT_BRANCH_LOCATIONS).sort(
+      (a, b) => b.length - a.length,
+    );
+    for (const key of sortedKeys) {
+      if (branch.address.includes(key)) {
+        return {
+          lat: DEFAULT_BRANCH_LOCATIONS[key].lat,
+          lng: DEFAULT_BRANCH_LOCATIONS[key].lng,
+        };
+      }
+    }
+  }
+
+  return SEOUL_CENTER_COORDINATES;
+}

@@ -13,6 +13,7 @@ import {
   verifyCode,
 } from "@/app/(customer)/book/lookup/actions";
 import type { BookingStatus } from "@/db/schema";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 const inputCls =
   "w-full rounded-control border border-border bg-surface px-4 py-3 text-[15px] text-ink placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent focus:outline-offset-0";
@@ -36,7 +37,7 @@ function BookingCard({ b }: { b: LookupBooking }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[15px] font-semibold text-ink">
-            {b.branchName} · {b.roomName}
+            {formatBranchKoreanName(b.branchName)} · {b.roomName}
           </p>
           <p className="mt-0.5 text-[13px] text-muted">
             {formatKst(new Date(b.startAt))} ~{" "}

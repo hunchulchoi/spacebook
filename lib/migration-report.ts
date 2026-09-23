@@ -1,4 +1,5 @@
 import type { BookingRow } from "@/lib/admin-bookings";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 /** One row of the legacy ledger CSV fixture. */
 export interface LegacyRow {
@@ -143,7 +144,7 @@ export function ledgerKey(r: {
   amount: number;
 }): string {
   return [
-    r.branch,
+    formatBranchKoreanName(r.branch),
     r.room,
     r.start.getTime(),
     r.end.getTime(),
@@ -219,22 +220,24 @@ export function reconcile(
   const newAmount = sum(current);
 
   const branchNames = new Set([
-    ...legacy.map((l) => l.branch),
-    ...current.map((b) => b.branchName),
+    ...legacy.map((l) => formatBranchKoreanName(l.branch)),
+    ...current.map((b) => formatBranchKoreanName(b.branchName)),
   ]);
   // Per-branch verdict comes from the actual 1:1 diff, not just
   // totals — offsetting count/amount differences must not look clean.
   const missingByBranch = new Map<string, number>();
   for (const l of missingInNew) {
-    missingByBranch.set(l.branch, (missingByBranch.get(l.branch) ?? 0) + 1);
+    const name = formatBranchKoreanName(l.branch);
+    missingByBranch.set(name, (missingByBranch.get(name) ?? 0) + 1);
   }
   const extraByBranch = new Map<string, number>();
   for (const b of extraInNew) {
-    extraByBranch.set(b.branchName, (extraByBranch.get(b.branchName) ?? 0) + 1);
+    const name = formatBranchKoreanName(b.branchName);
+    extraByBranch.set(name, (extraByBranch.get(name) ?? 0) + 1);
   }
   const byBranch: BranchRecon[] = [...branchNames].sort().map((branch) => {
-    const lRows = legacy.filter((l) => l.branch === branch);
-    const nRows = current.filter((b) => b.branchName === branch);
+    const lRows = legacy.filter((l) => formatBranchKoreanName(l.branch) === branch);
+    const nRows = current.filter((b) => formatBranchKoreanName(b.branchName) === branch);
     const dirty =
       (missingByBranch.get(branch) ?? 0) + (extraByBranch.get(branch) ?? 0) > 0;
     return {

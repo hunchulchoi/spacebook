@@ -3,6 +3,7 @@ import path from "node:path";
 import { createDb } from "@/db";
 import { fetchBookingRows, formatKst } from "@/lib/admin-bookings";
 import { parseLedgerCsv, reconcile } from "@/lib/migration-report";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 export const dynamic = "force-dynamic";
 
@@ -219,7 +220,7 @@ export default async function AdminMigrationPage() {
                   <span className="font-mono text-[12px] text-muted">
                     {b.id.slice(0, 8)}
                   </span>{" "}
-                  {b.branchName} · {b.roomName} ·{" "}
+                  {formatBranchKoreanName(b.branchName)} · {b.roomName} ·{" "}
                   {fmtRange(b.startAt, b.endAt)} · {b.guestName ?? "—"} ·{" "}
                   {won(b.totalPrice)}
                 </li>

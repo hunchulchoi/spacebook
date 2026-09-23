@@ -3,6 +3,8 @@ import { asc, eq, and, lte, gt, ne, inArray } from "drizzle-orm";
 import { createDb, schema } from "@/db";
 import { RoomCard, type RoomAvailability } from "@/components/room-card";
 import { BookEntryHeader } from "@/components/book-entry-header";
+import { KakaoBranchMap, type BranchMapItem } from "@/components/kakao-branch-map";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +28,30 @@ export default async function BookPage({
     .from(schema.branches)
     .orderBy(asc(schema.branches.createdAt));
 
+  const allRooms = await db
+    .select({ branchId: schema.rooms.branchId })
+    .from(schema.rooms);
+  const roomCounts = new Map<string, number>();
+  for (const r of allRooms) {
+    roomCounts.set(r.branchId, (roomCounts.get(r.branchId) ?? 0) + 1);
+  }
+
   const { branch: branchParam } = await searchParams;
   const branch =
     branches.find((b) => b.id === branchParam) ?? branches[0];
   const showBranchChips = branches.length > 1;
+
+  const branchKoreanName = branch ? formatBranchKoreanName(branch.name) : "";
+
+  const mapBranches: BranchMapItem[] = branches.map((b) => ({
+    id: b.id,
+    name: formatBranchKoreanName(b.name),
+    address: b.address,
+    phone: b.phone,
+    latitude: b.latitude,
+    longitude: b.longitude,
+    roomCount: roomCounts.get(b.id) ?? 0,
+  }));
 
   const rooms = branch
     ? await db
@@ -64,9 +86,19 @@ export default async function BookPage({
       <BookEntryHeader
         title="공간 예약"
         subtitle={
-          branch ? `${branch.name}의 룸을 선택하세요.` : "지점을 선택하세요."
+          branch ? `${branchKoreanName}의 룸을 선택하세요.` : "지점을 선택하세요."
         }
       />
+
+      {branches.length > 0 && (
+        <KakaoBranchMap
+          branches={mapBranches}
+          selectedBranchId={branch?.id}
+          kakaoJsKey={
+            process.env.KAKAO_JS_KEY || process.env.NEXT_PUBLIC_KAKAO_JS_KEY
+          }
+        />
+      )}
 
       {showBranchChips && (
         <div
@@ -76,6 +108,7 @@ export default async function BookPage({
         >
           {branches.map((b) => {
             const on = b.id === branch?.id;
+            const kName = formatBranchKoreanName(b.name);
             return (
               <Link
                 key={b.id}
@@ -87,7 +120,7 @@ export default async function BookPage({
                     : "border-border bg-surface text-muted hover:text-ink"
                 }`}
               >
-                {b.name}
+                {kName}
               </Link>
             );
           })}

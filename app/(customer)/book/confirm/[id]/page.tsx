@@ -10,6 +10,7 @@ import {
 } from "@/lib/extend-booking";
 import { AccessPassCard, type PassStatus } from "@/components/access-pass-card";
 import { ExtendCard } from "@/components/extend-card";
+import { formatBranchKoreanName } from "@/lib/branches";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,7 +112,7 @@ export default async function ConfirmPage({
           <div className="flex justify-between">
             <dt className="text-muted">지점 / 룸</dt>
             <dd className="font-medium text-ink">
-              {row.branchName} · {row.roomName}
+              {formatBranchKoreanName(row.branchName)} · {row.roomName}
             </dd>
           </div>
           <div className="flex justify-between">

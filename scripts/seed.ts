@@ -12,7 +12,7 @@ if (!url) throw new Error("DATABASE_URL is not set");
 const client = postgres(url, { prepare: false });
 const db = drizzle(client, { schema });
 
-const BRANCH_NAME = "spacebook-seed-gangnam";
+const BRANCH_NAME = "강남점";
 const SEED_PHONE = "010-0000-0000";
 
 async function main() {
@@ -39,11 +39,28 @@ async function main() {
         name: BRANCH_NAME,
         address: "서울 강남구 테헤란로 1",
         phone: "02-000-0000",
+        latitude: 37.497952,
+        longitude: 127.027619,
       })
       .returning();
     console.log("branch created:", branch.id);
   } else {
-    console.log("branch exists:", branch.id);
+    if (branch.name !== BRANCH_NAME || !branch.latitude || !branch.longitude) {
+      const [updated] = await db
+        .update(schema.branches)
+        .set({
+          name: BRANCH_NAME,
+          address: "서울 강남구 테헤란로 1",
+          latitude: 37.497952,
+          longitude: 127.027619,
+        })
+        .where(eq(schema.branches.id, branch.id))
+        .returning();
+      branch = updated;
+      console.log("branch updated with Korean name and coords:", branch.id);
+    } else {
+      console.log("branch exists:", branch.id);
+    }
   }
 
   const seededRooms = new Map<string, typeof schema.rooms.$inferSelect>();
