@@ -18,5 +18,5 @@
 ## 검증
 
 - `tests/shell.test.tsx`: 배너 텍스트 렌더 확인.
-- 비-DB 테스트 441개 통과, tsc 클린 — DB 의존 20건은 dev DB
-  (`dev.devfor.link:5432`) ECONNREFUSED로 실패(환경 이슈, 코드 무관).
+- 전체 560개 통과, tsc 클린 (작성 시점 dev DB 일시 다운으로 DB 의존
+  테스트가 잠시 실패했으나 복구 후 전부 통과).
