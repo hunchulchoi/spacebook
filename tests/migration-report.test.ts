@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -6,6 +6,7 @@ import {
   parseLedgerCsv,
   reconcile,
   ledgerKey,
+  ledgerFilePath,
   type LegacyRow,
 } from "@/lib/migration-report";
 import type { BookingRow } from "@/lib/admin-bookings";
@@ -276,6 +277,63 @@ describe("real fixture (fixtures/legacy-ledger.csv)", () => {
     expect(r.matchRate).toBe(1);
     expect(r.amountDiff).toBe(0);
     expect(r.byBranch.every((b) => b.status === "match")).toBe(true);
+  });
+});
+
+// --- ledger file resolution (no DB needed — page returns before createDb) ---
+describe("ledgerFilePath", () => {
+  const ORIG = process.env.LEGACY_LEDGER_PATH;
+  afterEach(() => {
+    if (ORIG === undefined) delete process.env.LEGACY_LEDGER_PATH;
+    else process.env.LEGACY_LEDGER_PATH = ORIG;
+  });
+
+  it("defaults to the bundled fixture under the project root", () => {
+    delete process.env.LEGACY_LEDGER_PATH;
+    expect(ledgerFilePath()).toBe(
+      path.join(process.cwd(), "fixtures", "legacy-ledger.csv"),
+    );
+  });
+
+  it("honours the LEGACY_LEDGER_PATH override for mounted operator files", () => {
+    process.env.LEGACY_LEDGER_PATH = "/data/ledger/prod.csv";
+    expect(ledgerFilePath()).toBe("/data/ledger/prod.csv");
+  });
+
+  it("treats an empty override as unset", () => {
+    process.env.LEGACY_LEDGER_PATH = "";
+    expect(ledgerFilePath()).toBe(
+      path.join(process.cwd(), "fixtures", "legacy-ledger.csv"),
+    );
+  });
+});
+
+describe("AdminMigrationPage error path", () => {
+  const ORIG = process.env.LEGACY_LEDGER_PATH;
+  afterEach(() => {
+    if (ORIG === undefined) delete process.env.LEGACY_LEDGER_PATH;
+    else process.env.LEGACY_LEDGER_PATH = ORIG;
+  });
+
+  it("shows actionable guidance when the ledger file is missing", async () => {
+    process.env.LEGACY_LEDGER_PATH = "/nonexistent/missing-ledger.csv";
+    const { default: Page } = await import(
+      "@/app/(admin)/admin/migration/page"
+    );
+    const html = renderToStaticMarkup(await Page());
+    expect(html).toContain("원장 파일을 읽을 수 없습니다");
+    // operator action: the env var that remaps the ledger location
+    expect(html).toContain("LEGACY_LEDGER_PATH");
+  });
+});
+
+describe("Docker image", () => {
+  it("ships the bundled fixture so /admin/migration works in production", () => {
+    const dockerfile = readFileSync(
+      path.join(process.cwd(), "Dockerfile"),
+      "utf-8",
+    );
+    expect(dockerfile).toMatch(/\/app\/fixtures\s+\.\/fixtures/);
   });
 });
 

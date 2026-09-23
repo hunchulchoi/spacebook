@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { createDb } from "@/db";
 import { fetchBookingRows, formatKst } from "@/lib/admin-bookings";
-import { parseLedgerCsv, reconcile } from "@/lib/migration-report";
+import {
+  ledgerFilePath,
+  parseLedgerCsv,
+  reconcile,
+} from "@/lib/migration-report";
 import { formatBranchKoreanName } from "@/lib/branches";
 
 export const dynamic = "force-dynamic";
-
-const FIXTURE = path.join(process.cwd(), "fixtures", "legacy-ledger.csv");
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
@@ -21,9 +22,10 @@ const fmtRange = (a: Date, b: Date) => {
 const LIST_LIMIT = 50;
 
 export default async function AdminMigrationPage() {
+  const ledgerPath = ledgerFilePath();
   let text: string | null;
   try {
-    text = await readFile(FIXTURE, "utf-8");
+    text = await readFile(ledgerPath, "utf-8");
   } catch {
     text = null;
   }
@@ -37,8 +39,18 @@ export default async function AdminMigrationPage() {
         </div>
         <div className="rounded-card border border-slot-conflict-border bg-slot-conflict-bg p-4">
           <p className="text-[13px] font-medium text-slot-conflict-ink">
-            원장 파일을 읽을 수 없습니다 (fixtures/legacy-ledger.csv)
+            원장 파일을 읽을 수 없습니다 ({ledgerPath})
           </p>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-[12px] text-slot-conflict-ink">
+            <li>
+              기본 경로 fixtures/legacy-ledger.csv가 배포 이미지에 포함되어
+              있는지 확인하세요
+            </li>
+            <li>
+              실제 원장 파일은 볼륨 마운트 후 LEGACY_LEDGER_PATH 환경 변수로
+              경로를 지정하세요
+            </li>
+          </ul>
         </div>
       </div>
     );

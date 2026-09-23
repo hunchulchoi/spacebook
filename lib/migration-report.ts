@@ -1,5 +1,18 @@
+import path from "node:path";
 import type { BookingRow } from "@/lib/admin-bookings";
 import { formatBranchKoreanName } from "@/lib/branches";
+
+/**
+ * Where the reconciliation ledger CSV is read from. Operators can mount a
+ * real export and point `LEGACY_LEDGER_PATH` at it; otherwise the bundled
+ * PoC fixture under `fixtures/` is used.
+ */
+export function ledgerFilePath(): string {
+  return (
+    process.env.LEGACY_LEDGER_PATH ||
+    path.join(process.cwd(), "fixtures", "legacy-ledger.csv")
+  );
+}
 
 /** One row of the legacy ledger CSV fixture. */
 export interface LegacyRow {

@@ -26,6 +26,7 @@ COPY --from=build --chown=node:node /app/drizzle ./drizzle
 COPY --from=build --chown=node:node /app/drizzle.config.ts ./drizzle.config.ts
 COPY --from=build --chown=node:node /app/db ./db
 COPY --from=build --chown=node:node /app/tsconfig.json ./tsconfig.json
+COPY --from=build --chown=node:node /app/fixtures ./fixtures
 USER node
 EXPOSE 3000
 # drizzle-kit migrate는 DB readiness 대비 최대 10회 재시도 (3s 간격) 후 next start

@@ -17,6 +17,8 @@
 #   AWS_* / MINIO_* 키는 미설정 시 S3_* 값을 그대로 사용
 #   AWS_REGION=us-east-1, AWS_S3_BUCKET / MINIO_BUCKET = S3_BUCKET 값
 #   EXTEND_TOKEN_SECRET = 미설정 시 LOOKUP_CODE_SECRET 사용
+#   LEGACY_LEDGER_PATH   = /admin/migration 대사 원장 CSV 경로
+#                        (미설정 시 이미지 내 fixtures/legacy-ledger.csv)
 #   TRAEFIK_NETWORK=traefik_default, POSTGRES_NETWORK=postgres_default,
 #   MINIO_NETWORK=minio_default
 services:
@@ -55,6 +57,7 @@ services:
       EXTEND_TOKEN_SECRET: ${EXTEND_TOKEN_SECRET:-${LOOKUP_CODE_SECRET}}
       ACCESS_PIN_SECRET: ${ACCESS_PIN_SECRET:?ACCESS_PIN_SECRET required}
       KAKAO_JS_KEY: ${KAKAO_JS_KEY:-}
+      LEGACY_LEDGER_PATH: ${LEGACY_LEDGER_PATH:-}
     init: true
     # sablier가 stop/start를 관리하므로 자동 재시작 끔
     restart: "no"
