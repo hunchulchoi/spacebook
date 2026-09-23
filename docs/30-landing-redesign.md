@@ -13,9 +13,10 @@
 - 아키타입: Warm Editorial × Editorial Split
 - Hero: 공연 연습실 사진을 전체 배경으로 적용하고 스크림 위에 Spacebook 브랜드와 CTA 배치
 - Features: 비대칭 bento (`md:col-span-7/5`), 3열 균등 카드 금지
-- Steps: 지그재그 번호 리스트
+- Steps: 번호 열과 설명 열을 고정한 12열 그리드로 정렬해 각 단계의 기준선을 통일
 - 공통 `SiteNav`로 고객 페이지 헤더·검색·모바일 메뉴 통일, noise overlay와 scroll reveal (`RevealRoot` + `data-reveal`)
 - Features, Steps, Closing CTA, Footer의 세로 여백을 줄여 화면 밀도를 높임
+- 섹션 컨테이너는 같은 max-width와 좌우 거터를 사용하고, 단계 목록은 번호/본문 열을 고정해 수직 정렬을 안정화
 - CTA spring hover (`scale 1.02` / `0.98`, cubic-bezier 0.16,1,0.3,1)
 
 ### 2. `/book` 진입 폴리시
@@ -31,7 +32,7 @@
 
 ## 테스트
 
-- `tests/landing-page.test.tsx`
+- `tests/landing-page.test.tsx`: 섹션 정렬 및 단계 열 일관성 포함
 - `tests/book-entry.test.tsx`
 - `tests/room-card.test.tsx` (hover/alt 추가)
 - `tests/shell.test.tsx`: `/` → LandingPage 렌더 회귀

@@ -194,7 +194,7 @@ export function LandingPage() {
             </ul>
           </section>
 
-          {/* Steps — zig-zag alternate */}
+          {/* Steps — shared number and copy columns */}
           <section className="border-y border-border bg-surface/60 py-10 md:py-12">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
               <h2
@@ -207,23 +207,17 @@ export function LandingPage() {
                 {STEPS.map((s, i) => (
                   <li
                     key={s.n}
-                    className={`flex flex-col gap-3 break-keep md:grid md:grid-cols-12 md:items-baseline md:gap-8 ${
-                      i % 2 === 1 ? "md:text-right" : ""
-                    }`}
+                    className="flex flex-col gap-3 break-keep md:grid md:grid-cols-12 md:items-baseline md:gap-8"
                     data-reveal
                     style={{ ["--index" as string]: i }}
                   >
                     <span
-                      className={`font-mono text-[13px] font-medium tabular-nums tracking-wider text-accent md:col-span-2 ${
-                        i % 2 === 1 ? "md:col-start-11" : ""
-                      }`}
+                      className="font-mono text-[13px] font-medium tabular-nums tracking-wider text-accent md:col-span-2"
                     >
                       {s.n}
                     </span>
                     <div
-                      className={`md:col-span-6 ${
-                        i % 2 === 1 ? "md:col-start-5 md:order-first" : "md:col-start-3"
-                      }`}
+                      className="md:col-span-8 md:col-start-3"
                     >
                       <h3 className="text-[22px] font-semibold leading-snug text-ink">
                         {s.title}

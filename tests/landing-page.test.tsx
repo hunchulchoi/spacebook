@@ -93,3 +93,16 @@ describe("LandingPage", () => {
     expect(html).not.toContain("py-16 sm:px-6 md:py-20");
   });
 });
+
+
+describe("LandingPage section alignment", () => {
+  const html = renderToStaticMarkup(createElement(LandingPage));
+
+  it("keeps every process step on the same number and copy columns", () => {
+    expect(html).toContain("md:grid-cols-12");
+    expect(html).toContain("md:col-span-2");
+    expect(html).toContain("md:col-span-8 md:col-start-3");
+    expect(html).not.toContain("md:text-right");
+    expect(html).not.toContain("md:col-start-11");
+  });
+});
