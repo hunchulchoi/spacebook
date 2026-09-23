@@ -13,5 +13,4 @@ export const CUSTOMER_NAV: NavItem[] = [
 export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/grid", label: "타임그리드" },
   { href: "/admin/bookings", label: "예약 목록" },
-  { href: "/admin/migration", label: "데이터 대사" },
 ];

@@ -17,6 +17,7 @@
     "assets:sync": "tsx scripts/sync-assets.ts"
   },
   "dependencies": {
+    "@tanstack/react-table": "^8.21.3",
     "drizzle-orm": "^0.45.2",
     "lucide-react": "^1.47.0",
     "minio": "^8.0.7",
