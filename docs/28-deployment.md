@@ -20,6 +20,12 @@ choi-mini-s의 Forgejo에 `ALLOWED_HOST_LIST=external,100.64.0.0/10`을
 추가해 해결 (2026-09-23). tailnet 대역 전체 허용으로 향후 다른 서비스
 웹훅도 동일하게 동작한다.
 
+검증 메모: webhook 수동 POST(204) → pull → build(캐시) → deploy 성공 확인.
+docs-only 커밋은 `.dockerignore`로 build context가 동일해 이미지 캐시가
+그대로 hit하고 컨테이너는 재생성되지 않는다 — 정상 no-op 배포다.
+push 자동 트리거가 안 되면 Forgejo repo → Settings → Webhooks →
+Recent Deliveries에서 실패 사유를 확인할 것.
+
 ## 릴리스 절차
 
 ```bash
