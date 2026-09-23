@@ -6,7 +6,7 @@ import {
   type ExplorerBranch,
 } from "@/components/branch-explorer";
 import { type CatalogRoomItem } from "@/components/book-room-catalog";
-import { branchSlug, findBranchBySlug } from "@/lib/branches";
+import { assignBranchSlugs, findBranchBySlug } from "@/lib/branches";
 import { availabilityOf } from "@/lib/availability";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,20 @@ export default async function BranchPage({
     .from(schema.branches)
     .orderBy(asc(schema.branches.createdAt));
 
-  const branch = findBranchBySlug(branches, slug);
+  // Collision-free slugs assigned in branch order (강남 vs 강남점 etc.)
+  const slugMap = assignBranchSlugs(branches);
+  const slugById = (id: string) => slugMap.get(id) ?? "";
+
+  let decodedSlug = slug;
+  try {
+    decodedSlug = decodeURIComponent(slug);
+  } catch {
+    // keep raw value
+  }
+  const targetSlug = decodedSlug.trim().toLowerCase();
+  const branch =
+    branches.find((b) => slugById(b.id).toLowerCase() === targetSlug) ??
+    findBranchBySlug(branches, decodedSlug);
   if (!branch) notFound();
 
   // Fetch every room + current availability up front so the client explorer
@@ -91,7 +104,7 @@ export default async function BranchPage({
   const explorerBranches: ExplorerBranch[] = branches.map((b) => ({
     id: b.id,
     name: b.name,
-    slug: branchSlug(b.name),
+    slug: slugById(b.id),
     address: b.address,
     phone: b.phone,
     latitude: b.latitude,

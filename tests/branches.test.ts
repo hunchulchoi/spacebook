@@ -5,6 +5,7 @@ import {
   isValidCoordinate,
   branchSlug,
   findBranchBySlug,
+  assignBranchSlugs,
   DEFAULT_BRANCH_LOCATIONS,
   SEOUL_CENTER_COORDINATES,
 } from "@/lib/branches";
@@ -155,6 +156,41 @@ describe("branches helper", () => {
     it("returns undefined for unknown slugs", () => {
       expect(findBranchBySlug(list, "없는곳")).toBeUndefined();
       expect(findBranchBySlug(list, "")).toBeUndefined();
+    });
+  });
+
+  describe("assignBranchSlugs", () => {
+    it("assigns clean slugs when there are no collisions", () => {
+      const map = assignBranchSlugs([
+        { id: "b1", name: "강남점" },
+        { id: "b2", name: "잠실점" },
+      ]);
+      expect(map.get("b1")).toBe("강남");
+      expect(map.get("b2")).toBe("잠실");
+    });
+
+    it("disambiguates colliding slugs deterministically", () => {
+      // "강남" and "강남점" both normalize to the slug 강남
+      const map = assignBranchSlugs([
+        { id: "b1", name: "강남" },
+        { id: "b2", name: "강남점" },
+      ]);
+      const slugA = map.get("b1")!;
+      const slugB = map.get("b2")!;
+      expect(slugA).toBe("강남");
+      expect(slugB).not.toBe(slugA);
+      expect(slugB).toBe("강남점");
+    });
+
+    it("disambiguates identical names through formatted then id-suffixed slugs", () => {
+      const map = assignBranchSlugs([
+        { id: "aaaaaaaa-1111", name: "강남점" },
+        { id: "bbbbbbbb-2222", name: "강남점" },
+        { id: "cccccccc-3333", name: "강남점" },
+      ]);
+      expect(map.get("aaaaaaaa-1111")).toBe("강남");
+      expect(map.get("bbbbbbbb-2222")).toBe("강남점");
+      expect(map.get("cccccccc-3333")).toBe("강남~cccccccc");
     });
   });
 

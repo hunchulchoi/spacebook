@@ -10,6 +10,7 @@ describe("/book redirect to /branch/[slug]", () => {
   let branchAId: string;
   let branchBId: string;
   let roomAId: string;
+  let roomBId: string;
 
   beforeEach(async () => {
     const [bA] = await db
@@ -44,11 +45,25 @@ describe("/book redirect to /branch/[slug]", () => {
       })
       .returning();
     roomAId = rA.id;
+
+    const [rB] = await db
+      .insert(schema.rooms)
+      .values({
+        branchId: branchBId,
+        name: "스튜디오B",
+        capacity: 4,
+        hourlyPrice: 15000,
+      })
+      .returning();
+    roomBId = rB.id;
   });
 
   afterEach(async () => {
     if (roomAId) {
       await db.delete(schema.rooms).where(eq(schema.rooms.id, roomAId));
+    }
+    if (roomBId) {
+      await db.delete(schema.rooms).where(eq(schema.rooms.id, roomBId));
     }
     if (branchAId) {
       await db.delete(schema.branches).where(eq(schema.branches.id, branchAId));
@@ -73,12 +88,29 @@ describe("/book redirect to /branch/[slug]", () => {
     let digest = "";
     try {
       await BookPage({
-        searchParams: Promise.resolve({ branch: branchBId, room: roomAId }),
+        searchParams: Promise.resolve({ branch: branchBId, room: roomBId }),
       });
     } catch (e) {
       digest = (e as { digest?: string }).digest ?? "";
     }
     expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
-    expect(digest).toContain(`room=${roomAId}`);
+    expect(digest).toContain(`room=${roomBId}`);
+  });
+
+  it("drops ?room when it does not belong to the resolved branch", async () => {
+    // roomAId lives under 강남테스트점 but the query selects 잠실테스트점
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({
+          branch: branchBId,
+          room: roomAId,
+        }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
+    expect(digest).not.toContain("room=");
   });
 });

@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  act,
+  waitFor,
+} from "@testing-library/react";
 import { BranchExplorer } from "@/components/branch-explorer";
 import type { CatalogRoomItem } from "@/components/book-room-catalog";
 
@@ -106,5 +113,62 @@ describe("BranchExplorer — SPA branch switching", () => {
 
     expect(window.location.search).toBe("");
     expect(decodeURIComponent(window.location.pathname)).toBe("/branch/잠실");
+  });
+
+  it("does not seed the room drawer with a room from another branch", async () => {
+    const fetchSpy = vi.fn().mockRejectedValue(new Error("no-network"));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    // initialRoomId belongs to 잠실 but initial branch is 강남
+    const { rerender } = render(
+      <BranchExplorer
+        branches={BRANCHES}
+        roomsByBranch={ROOMS}
+        initialBranchId="b-gangnam"
+        initialRoomId="r-j1"
+      />,
+    );
+
+    // invalid room must not be selected or fetched
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    rerender(
+      <BranchExplorer
+        branches={BRANCHES}
+        roomsByBranch={ROOMS}
+        initialBranchId="b-gangnam"
+        initialRoomId="r-j1"
+      />,
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the room drawer for a valid ?room deep link on the initial branch", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ dayStarts: ["2030-01-01T00:00:00Z"], bookings: [] }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    render(
+      <BranchExplorer
+        branches={BRANCHES}
+        roomsByBranch={ROOMS}
+        initialBranchId="b-gangnam"
+        initialRoomId="r-g1"
+      />,
+    );
+
+    // drawer opens and fetches availability for the valid room
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/rooms/r-g1/availability"),
+        expect.anything(),
+      ),
+    );
+    vi.unstubAllGlobals();
   });
 });

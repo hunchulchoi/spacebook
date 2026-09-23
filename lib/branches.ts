@@ -137,6 +137,33 @@ export function findBranchBySlug<T extends { name: string }>(
 }
 
 /**
+ * Assigns a unique slug to every branch, deterministically in list order.
+ * First choice is the stripped slug ("강남"), then the formatted name
+ * ("강남점"), then an id-suffixed fallback ("강남~b3f9a1c2") so that two
+ * branches normalizing to the same slug never shadow each other.
+ */
+export function assignBranchSlugs<T extends { id: string; name: string }>(
+  branches: T[],
+): Map<string, string> {
+  const used = new Set<string>();
+  const map = new Map<string, string>();
+  for (const b of branches) {
+    const formatted = formatBranchKoreanName(b.name).trim();
+    const stripped = formatted.endsWith("점")
+      ? formatted.slice(0, -1)
+      : formatted;
+    const base = stripped || formatted || "branch";
+    const candidates = [base, formatted, `${base}~${b.id.slice(0, 8)}`];
+    const slug =
+      candidates.find((c) => c && !used.has(c.toLowerCase())) ??
+      `branch~${b.id.slice(0, 8)}`;
+    used.add(slug.toLowerCase());
+    map.set(b.id, slug);
+  }
+  return map;
+}
+
+/**
  * Returns latitude and longitude for a branch record.
  * Uses stored numeric coords if valid and finite, otherwise maps from known branch names.
  */

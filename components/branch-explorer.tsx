@@ -34,10 +34,18 @@ export function BranchExplorer({
   const [selectedId, setSelectedId] = useState(
     () => initialBranchId ?? branches[0]?.id,
   );
+  // After the user switches branches, ?room= is dropped from the URL and the
+  // catalog remounts — never re-seed it with the initial room id.
+  const [interacted, setInteracted] = useState(false);
   const branch =
     branches.find((b) => b.id === selectedId) ?? branches[0];
   const branchKoreanName = branch ? formatBranchKoreanName(branch.name) : "";
   const rooms = branch ? (roomsByBranch[branch.id] ?? []) : [];
+  // Only seed the drawer when the room actually belongs to this branch.
+  const validInitialRoomId =
+    !interacted && initialRoomId && rooms.some((r) => r.id === initialRoomId)
+      ? initialRoomId
+      : undefined;
 
   // Client-side branch switch — updates state and URL without navigation,
   // dropping any stale ?room= param that belongs to the previous branch.
@@ -45,6 +53,7 @@ export function BranchExplorer({
     (branchId: string) => {
       const target = branches.find((b) => b.id === branchId);
       if (!target) return;
+      setInteracted(true);
       setSelectedId(branchId);
       if (typeof window !== "undefined") {
         const url = `/branch/${encodeURIComponent(target.slug)}`;
@@ -57,12 +66,25 @@ export function BranchExplorer({
   );
 
   // Browser back/forward: restore selection from the /branch/<slug> path.
+  // Matches the assigned slug first, then falls back to name-based lookup.
   useEffect(() => {
     const onPopState = () => {
       const match = window.location.pathname.match(/^\/branch\/(.+)$/);
       if (!match) return;
-      const target = findBranchBySlug(branches, match[1]);
-      if (target) setSelectedId(target.id);
+      let decoded = match[1];
+      try {
+        decoded = decodeURIComponent(match[1]);
+      } catch {
+        // keep raw
+      }
+      const target =
+        branches.find(
+          (b) => b.slug.toLowerCase() === decoded.toLowerCase(),
+        ) ?? findBranchBySlug(branches, decoded);
+      if (target) {
+        setInteracted(true);
+        setSelectedId(target.id);
+      }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -127,7 +149,7 @@ export function BranchExplorer({
         <BookRoomCatalog
           key={branch.id}
           branchName={branchKoreanName}
-          initialSelectedRoomId={initialRoomId}
+          initialSelectedRoomId={validInitialRoomId}
           rooms={rooms}
         />
       )}

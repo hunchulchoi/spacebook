@@ -1,7 +1,7 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { createDb, schema } from "@/db";
-import { branchSlug } from "@/lib/branches";
+import { assignBranchSlugs } from "@/lib/branches";
 
 export { availabilityOf } from "@/lib/availability";
 
@@ -32,10 +32,22 @@ export default async function BookPage({
     );
   }
 
-  const slug = encodeURIComponent(branchSlug(branch.name));
+  // Keep ?room only when it actually belongs to the resolved branch
+  let validRoomId: string | undefined;
+  if (roomParam) {
+    const [roomRow] = await db
+      .select({ branchId: schema.rooms.branchId })
+      .from(schema.rooms)
+      .where(eq(schema.rooms.id, roomParam));
+    if (roomRow?.branchId === branch.id) validRoomId = roomParam;
+  }
+
+  const slug = encodeURIComponent(
+    assignBranchSlugs(branches).get(branch.id) ?? branch.id,
+  );
   redirect(
-    roomParam
-      ? `/branch/${slug}?room=${encodeURIComponent(roomParam)}`
+    validRoomId
+      ? `/branch/${slug}?room=${encodeURIComponent(validRoomId)}`
       : `/branch/${slug}`,
   );
 }
