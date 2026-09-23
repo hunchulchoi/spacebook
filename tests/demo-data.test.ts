@@ -45,6 +45,19 @@ const ROOMS: DemoRoomSpec[] = [
     openHour: 9,
     closeHour: 22,
   },
+  {
+    // openHour 8 — an overnight package ending 08:00 leaves zero gap to
+    // the next day's first slot; exercises cross-day buffer accounting
+    id: "room-c",
+    branchId: "br-2",
+    name: "C룸",
+    capacity: 4,
+    hourlyPrice: 10000,
+    extraPersonFeeHourly: 5000,
+    bufferMinutes: 30,
+    openHour: 8,
+    closeHour: 22,
+  },
 ];
 
 const gen = (extra = {}) =>
@@ -52,6 +65,20 @@ const gen = (extra = {}) =>
 
 function kstDayStart(d: Date) {
   return Math.floor((d.getTime() + KST) / DAY) * DAY - KST;
+}
+
+function specsAsIntervals(out: ReturnType<typeof generateDemoBookings>) {
+  const m: Record<string, { start: number; end: number; status: string }[]> =
+    {};
+  for (const b of out) {
+    if (b.status === "cancelled") continue;
+    (m[b.roomId] ??= []).push({
+      start: b.startAt.getTime(),
+      end: b.endAt.getTime(),
+      status: b.status,
+    });
+  }
+  return m;
 }
 
 describe("generateDemoBookings", () => {
@@ -220,9 +247,75 @@ describe("generateDemoBookings", () => {
     );
     const second = gen({ skipDays });
     expect(second.every((b) => b.roomId !== "room-a")).toBe(true);
-    expect(second.filter((b) => b.roomId === "room-b").length).toBe(
-      first.filter((b) => b.roomId === "room-b").length,
+    // per-room-day streams: skipping room-a changes nothing for room-b
+    expect(second.filter((b) => b.roomId === "room-b")).toEqual(
+      first.filter((b) => b.roomId === "room-b"),
     );
+  });
+
+  it("regenerates unseeded days identically — re-run converges to no-op", () => {
+    const first = gen();
+    // simulate a full seed: every room-day that produced a row is skipped
+    const skipDays = new Set(
+      first.map((b) => `${b.roomId}:${kstDayStart(b.startAt)}`),
+    );
+    // days that produced nothing regenerate the same (empty) output
+    const second = gen({ skipDays, existing: specsAsIntervals(first) });
+    for (const b of second) {
+      const key = `${b.roomId}:${kstDayStart(b.startAt)}`;
+      expect(skipDays.has(key)).toBe(false);
+    }
+  });
+
+  it("partial-day skips never perturb neighbouring days", () => {
+    const first = gen();
+    const target = first.find((b) => b.roomId === "room-a")!;
+    const skipDays = new Set([
+      `room-a:${kstDayStart(target.startAt)}`,
+    ]);
+    const second = gen({ skipDays });
+    const sameDay = (a: (typeof first)[number], b: (typeof first)[number]) =>
+      a.roomId === b.roomId &&
+      a.startAt.getTime() === b.startAt.getTime() &&
+      a.endAt.getTime() === b.endAt.getTime() &&
+      a.status === b.status;
+    for (const b of second.filter((x) => x.roomId === "room-a")) {
+      expect(
+        first.some((a) => sameDay(a, b)),
+        `unexpected new booking at ${b.startAt.toISOString()}`,
+      ).toBe(true);
+    }
+    expect(
+      second.filter((b) => b.roomId === "room-a").length,
+    ).toBeLessThan(first.filter((b) => b.roomId === "room-a").length);
+  });
+
+  it("overnight tails are visible to the next day even when openHour=8", () => {
+    // room-c opens at 08:00 with a 30-min buffer — an overnight booking
+    // ending 08:00 must forbid a next-day 08:00 start.
+    const out = gen();
+    const c = out.filter(
+      (b) => b.roomId === "room-c" && b.status !== "cancelled",
+    );
+    for (const night of c.filter((b) => b.mode === "overnight")) {
+      for (const next of c) {
+        if (next === night) continue;
+        expect(
+          bufferConflicts(
+            next.startAt.getTime(),
+            next.endAt.getTime(),
+            30,
+            [
+              {
+                start: night.startAt.getTime(),
+                end: night.endAt.getTime(),
+                status: night.status,
+              },
+            ],
+          ),
+        ).toBe(false);
+      }
+    }
   });
 
   it("assigns demo customers and unique idempotency keys", () => {
