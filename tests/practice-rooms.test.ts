@@ -8,6 +8,7 @@ import {
   practiceRoomValues,
   planPracticeRoomUpdates,
   publicPracticePhotoBase,
+  legacyPracticeBranchAliases,
 } from "@/lib/practice-rooms";
 
 describe("practice-room catalog", () => {
@@ -98,5 +99,17 @@ describe("practice-room catalog", () => {
       .toBe("http://cdn.example/media/spacebook");
     expect(publicPracticePhotoBase({ S3_PUBLIC_URL: "http://s3.devfor.link", MINIO_BUCKET: "spacebook" }))
       .toBe("https://s3.devfor.link/spacebook");
+  });
+
+  it("reuses Korean demo branches when importing legacy sample labels", () => {
+    expect(legacyPracticeBranchAliases("spacebook-seed-gangnam")).toEqual([
+      "spacebook-seed-gangnam", "강남점",
+    ]);
+    expect(legacyPracticeBranchAliases("legacy-jamsil")).toEqual([
+      "legacy-jamsil", "잠실점",
+    ]);
+    expect(legacyPracticeBranchAliases("legacy-hongdae")).toEqual([
+      "legacy-hongdae", "홍대점",
+    ]);
   });
 });

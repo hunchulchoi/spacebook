@@ -18,7 +18,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { parseLedgerCsv } from "../lib/migration-report";
-import { LEGACY_PRACTICE_ROOMS, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
+import { LEGACY_PRACTICE_ROOMS, legacyPracticeBranchAliases, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -49,12 +49,13 @@ async function main() {
 
   const branchId = async (name: string) => {
     if (!branchCache.has(name)) {
-      const aliases = name === "spacebook-seed-gangnam" ? [name, "강남점"] : [name];
-      let [found] = await db
+      const aliases = legacyPracticeBranchAliases(name);
+      const foundRows = await db
         .select()
         .from(schema.branches)
         .where(inArray(schema.branches.name, aliases))
         .orderBy(schema.branches.createdAt);
+      let found = foundRows.find((branch) => branch.name === aliases[1]) ?? foundRows[0];
       if (!found) {
         [found] = await db
           .insert(schema.branches)

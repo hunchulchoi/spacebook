@@ -60,6 +60,18 @@ export const LEGACY_PRACTICE_ROOMS: Record<string, PracticeRoom> = {
   "legacy-hongdae/회의실2": PRACTICE_ROOMS[0],
 };
 
+/** Source labels remain in the fixture; imports can reuse Korean demo branches. */
+export function legacyPracticeBranchAliases(sourceName: string) {
+  const koreanName: Record<string, string> = {
+    "spacebook-seed-gangnam": "강남점",
+    "legacy-jamsil": "잠실점",
+    "legacy-hongdae": "홍대점",
+  };
+  return koreanName[sourceName]
+    ? [sourceName, koreanName[sourceName]]
+    : [sourceName];
+}
+
 /** Known sample inventory in the development database. No operator-created room is matched. */
 export const EXISTING_DEMO_ROOMS: Record<string, PracticeRoom> = {
   "강남점/A룸": PRACTICE_ROOMS[0],
