@@ -24,6 +24,25 @@ describe("buildSlots", () => {
     expect(slots[5].end.getTime()).toBe(day0 + 12 * H);
   });
 
+  it("flags fully-elapsed slots as past (separate from taken)", () => {
+    const slots = buildSlots({
+      openHour: 9,
+      closeHour: 12,
+      dayStartUtcMs: day0,
+      nowMs: day0 + 10.5 * H, // KST 10:30
+    });
+    expect(slots[0].past).toBe(true); // 09:00–09:30 elapsed
+    expect(slots[2].past).toBe(true); // 10:00–10:30 ends exactly at now
+    expect(slots[3].past).toBe(false); // 10:30–11:00 still bookable
+    expect(slots[0].taken).toBe(true); // past still blocks selection
+    expect(slots[3].taken).toBe(false);
+  });
+
+  it("leaves past=false on days without nowMs", () => {
+    const slots = buildSlots({ openHour: 9, closeHour: 12, dayStartUtcMs: day0 });
+    expect(slots.every((s) => s.past === false)).toBe(true);
+  });
+
   it("marks slots overlapping existing bookings as taken", () => {
     const bookings: Interval[] = [
       { start: new Date(day0 + 10 * H), end: new Date(day0 + 11 * H) },

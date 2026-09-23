@@ -137,13 +137,35 @@ describe("BookingStep", () => {
     expect(dayBtn?.[0]).not.toContain("disabled");
   });
 
-  it("marks past slots taken via nowMs", () => {
-    const noon = d0 + 10.5 * H; // "now" mid-day
+  it("hides past slots entirely instead of disabling them", () => {
+    const noon = d0 + 10.5 * H; // KST 10:30 — 09:00,09:30,10:00 chips elapsed
     const h = renderToStaticMarkup(
       createElement(BookingStep, { ...props, bookings: [], nowMs: noon }),
     );
-    // 09:00 chip should be disabled (past)
-    const nine = h.match(/<button[^>]*>09:00<\/button>/);
-    expect(nine?.[0]).toContain("disabled");
+    expect(h.match(/<button[^>]*>09:00<\/button>/)).toBeNull();
+    expect(h.match(/<button[^>]*>09:30<\/button>/)).toBeNull();
+    expect(h.match(/<button[^>]*>10:00<\/button>/)).toBeNull();
+    // future chips still render
+    expect(h).toContain(">10:30<");
+    expect(h).toContain(">11:30<");
+  });
+
+  it("still renders booked (non-past) chips as disabled", () => {
+    const noon = d0 + 9.5 * H; // KST 09:30 — only the 09:00 chip is past
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, { ...props, nowMs: noon }),
+    );
+    expect(h.match(/<button[^>]*>09:00<\/button>/)).toBeNull();
+    // booking 10:00–11:00 chips render disabled, not hidden
+    const ten = h.match(/<button[^>]*>10:00<\/button>/);
+    expect(ten?.[0]).toContain("disabled");
+  });
+
+  it("shows a notice when every slot today has elapsed", () => {
+    const late = d0 + 12 * H; // KST 12:00 — close hour reached
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, { ...props, bookings: [], nowMs: late }),
+    );
+    expect(h).toContain("오늘은 예약 가능한 시간이 없습니다");
   });
 });

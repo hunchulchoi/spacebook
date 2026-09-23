@@ -8,6 +8,8 @@ export interface Interval {
 
 export interface Slot extends Interval {
   taken: boolean;
+  /** fully elapsed (end <= nowMs) — hidden from the chip list */
+  past: boolean;
 }
 
 /** Half-open interval overlap: [a.start, a.end) ∩ [b.start, b.end) */
@@ -47,6 +49,7 @@ export function buildSlots({
     out.push({
       start: new Date(t),
       end: new Date(end),
+      past,
       taken:
         past ||
         bookings.some((b) =>

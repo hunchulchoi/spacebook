@@ -636,12 +636,18 @@ export function BookingStep({
               각 예약 후 {bufferMinutes}분 청소 버퍼가 적용됩니다
             </p>
           )}
+          {slots.every((s) => s.past) ? (
+            <p className="rounded-card border border-border bg-surface p-4 text-center text-[13px] text-muted">
+              오늘은 예약 가능한 시간이 없습니다
+            </p>
+          ) : (
           <div
             className="flex gap-1.5 overflow-x-auto pb-1 select-none"
             role="group"
             onPointerDown={onChipPointerDown}
           >
-            {slots.map((s, i) => (
+            {slots.map((s, i) =>
+              s.past ? null : (
               <button
                 key={s.start.getTime()}
                 type="button"
@@ -660,8 +666,10 @@ export function BookingStep({
               >
                 {fmtHM(s.start)}
               </button>
-            ))}
+              ),
+            )}
           </div>
+          )}
           {note && (
             <p
               role="status"
