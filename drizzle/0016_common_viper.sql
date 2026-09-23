@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "type" text DEFAULT 'etc' NOT NULL;

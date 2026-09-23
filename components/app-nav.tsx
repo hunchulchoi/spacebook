@@ -8,10 +8,12 @@ export function AppNav({
   items,
   brand,
   maxWidth,
+  search = false,
 }: {
   items: NavItem[];
   brand?: string;
   maxWidth?: number;
+  search?: boolean;
 }) {
   const pathname = usePathname() ?? "";
   return (
@@ -20,6 +22,7 @@ export function AppNav({
       activePath={pathname}
       brand={brand}
       maxWidth={maxWidth}
+      search={search}
     />
   );
 }

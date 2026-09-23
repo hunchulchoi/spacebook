@@ -43,6 +43,8 @@ export const rooms = pgTable(
       .notNull()
       .references(() => branches.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** room category for search filters — dance/acting/musical/vocal/instrument/etc */
+    type: text("type").notNull().default("etc"),
     capacity: integer("capacity").notNull().default(4),
     sizeM2: integer("size_m2").notNull().default(0),
     hourlyPrice: integer("hourly_price").notNull().default(0),

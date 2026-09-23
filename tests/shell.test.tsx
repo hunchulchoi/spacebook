@@ -46,6 +46,22 @@ describe("SiteNav", () => {
     }
   });
 
+  it("shows the room search toggle only when search is enabled", () => {
+    const withSearch = renderToStaticMarkup(
+      createElement(SiteNav, {
+        items: CUSTOMER_NAV,
+        activePath: "/book",
+        search: true,
+      }),
+    );
+    expect(withSearch).toContain('aria-label="연습실 검색"');
+
+    const without = renderToStaticMarkup(
+      createElement(SiteNav, { items: ADMIN_NAV, activePath: "/admin/grid" }),
+    );
+    expect(without).not.toContain('aria-label="연습실 검색"');
+  });
+
   it("provides a persistent dark mode toggle in the shared navigation", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),

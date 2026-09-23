@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { NavItem } from "@/lib/nav";
 import { BrandLogo } from "./brand-logo";
 import { ThemeToggle } from "./theme-toggle";
+import { HeaderSearch } from "./header-search";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
@@ -35,12 +36,15 @@ export function SiteNav({
   activePath,
   brand = "Spacebook",
   maxWidth = 1200,
+  search = false,
 }: {
   items: NavItem[];
   activePath: string;
   brand?: string;
   /** header inner container width in px */
   maxWidth?: number;
+  /** show the cross-branch room search in the header (customer shell) */
+  search?: boolean;
 }) {
   const current = activeHref(items, activePath);
   const active = (href: string) => href === current;
@@ -79,6 +83,7 @@ export function SiteNav({
                 );
               })}
             </nav>
+            {search && <HeaderSearch />}
             <ThemeToggle />
           </div>
         </div>

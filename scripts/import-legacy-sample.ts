@@ -18,7 +18,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { parseLedgerCsv } from "../lib/migration-report";
-import { LEGACY_PRACTICE_ROOMS, legacyPracticeBranchAliases, practiceRoomValues, publicPracticePhotoBase, selectExistingPracticeRoom, selectLegacyPracticeBranch } from "../lib/practice-rooms";
+import { LEGACY_PRACTICE_ROOMS, legacyPracticeBranchAliases, practiceRoomValues, practiceRoomSyncValues, publicPracticePhotoBase, selectExistingPracticeRoom, selectLegacyPracticeBranch } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -96,14 +96,10 @@ async function main() {
         : foundRows[0];
       if (found) {
         // Only sample/legacy-named records are converted. Preserve their IDs and bookings.
-        if (explicitMeta && (found.name === room || !found.photoUrl)) {
+        if (roomSpec && explicitMeta) {
           await db
             .update(schema.rooms)
-            .set({
-              name: explicitMeta.name,
-              photoUrl: explicitMeta.photoUrl,
-              amenities: explicitMeta.amenities,
-            })
+            .set(practiceRoomSyncValues(roomSpec, photoBase))
             .where(eq(schema.rooms.id, found.id));
         }
         roomCache.set(key, found.id);

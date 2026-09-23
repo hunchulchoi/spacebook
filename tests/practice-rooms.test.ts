@@ -6,6 +6,8 @@ import {
   LEGACY_PRACTICE_ROOMS,
   EXISTING_DEMO_ROOMS,
   practiceRoomValues,
+  isPracticeDemoPhoto,
+  practiceRoomSyncValues,
   planPracticeRoomUpdates,
   publicPracticePhotoBase,
   legacyPracticeBranchAliases,
@@ -27,6 +29,7 @@ describe("practice-room catalog", () => {
       expect(room.photoFile).toMatch(/^public\/rooms\/[a-z-]+\.jpg$/);
       expect(room.photoFiles.length).toBeGreaterThan(1);
       expect(room.photoFiles[0]).toBe(room.photoFile);
+      expect(room.photoFiles.every((file) => isPracticeDemoPhoto(`/${file.replace(/^public\//, "")}`))).toBe(true);
       expect(room.amenities.length).toBeGreaterThan(0);
       expect(room.capacity).toBeGreaterThan(0);
       expect(room.sizeM2).toBeGreaterThan(0);
@@ -101,6 +104,13 @@ describe("practice-room catalog", () => {
   it("retains a public endpoint path when building room photo URLs", () => {
     expect(practiceRoomValues(PRACTICE_ROOMS[0], "https://cdn.example/media/spacebook").photoUrl)
       .toBe("https://cdn.example/media/spacebook/rooms/dance-practice.jpg");
+  });
+
+  it("returns gallery URLs when syncing recognized practice room metadata", () => {
+    const synced = practiceRoomSyncValues(PRACTICE_ROOMS[0], "https://cdn.example/spacebook");
+    expect(synced.photoUrl).toBe(synced.photoUrls[0]);
+    expect(synced.photoUrls).toHaveLength(3);
+    expect(synced.amenities).toEqual([...PRACTICE_ROOMS[0].amenities]);
   });
 
   it("uses the asset uploader endpoint, including the fallback public URL and path", () => {

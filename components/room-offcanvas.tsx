@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useId, useRef } from "react";
 import { BookingStep } from "@/components/booking-step";
+import { isPracticeDemoPhoto } from "@/lib/practice-rooms";
 import { roomSpecs } from "@/lib/room-specs";
 
 export interface RoomDetailData {
@@ -54,7 +55,7 @@ export function RoomOffcanvas({
   // Sync photo URL when room changes
   useEffect(() => {
     setPhotoSources(room?.photoUrls?.length ? room.photoUrls : room?.photoUrl ? [room.photoUrl] : []);
-  }, [room?.photoUrl, room?.photoUrls]);
+  }, [room?.id, room?.photoUrl, room?.photoUrls]);
 
   // Lock body scroll, manage focus, and attach ESC keyboard listener when open
   useEffect(() => {
@@ -181,7 +182,7 @@ export function RoomOffcanvas({
           {/* Body Content - Scrollable */}
           <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
             {/* Room Image Banner */}
-            <ul aria-label="룸 사진" className="mb-5 flex snap-x gap-3 overflow-x-auto" role="list">
+            <ul aria-label="룸 사진" aria-keyshortcuts="ArrowLeft ArrowRight" className="mb-5 flex snap-x gap-3 overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent" role="list" tabIndex={0}>
               {photoSources.length ? photoSources.map((src, index) => (
                 <li className="relative min-w-[82%] snap-start overflow-hidden rounded-card border border-border bg-canvas sm:min-w-[72%]" key={`${index}-${src}`}>
                   {src ? (
@@ -191,7 +192,9 @@ export function RoomOffcanvas({
                       alt={`${room.name} 공간 사진 ${index + 1}`}
                       className="aspect-[16/9] w-full object-cover"
                       onError={() => setPhotoSources((current) => current.map((photo, photoIndex) =>
-                        photoIndex === index ? photo === "/spacebook-practice-hero.jpg" ? "" : "/spacebook-practice-hero.jpg" : photo,
+                        photoIndex === index && photo === src
+                          ? photo === "/spacebook-practice-hero.jpg" ? "" : "/spacebook-practice-hero.jpg"
+                          : photo,
                       ))}
                     />
                   ) : (
@@ -199,7 +202,7 @@ export function RoomOffcanvas({
                       사진 준비 중
                     </div>
                   )}
-                  {src && (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(src) || src === "/spacebook-practice-hero.jpg") && (
+                  {src && isPracticeDemoPhoto(src) && (
                     <span className="absolute bottom-3 left-3 rounded-chip bg-scrim/75 px-2 py-1 text-[11px] text-inverse-ink">시연 이미지</span>
                   )}
                 </li>

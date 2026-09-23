@@ -56,6 +56,20 @@ export const PRACTICE_ROOMS = [
 
 export type PracticeRoom = (typeof PRACTICE_ROOMS)[number];
 
+const PRACTICE_DEMO_PHOTO_PATHS = new Set([
+  ...PRACTICE_ROOMS.flatMap((room) => room.photoFiles.map((file) => `/${file.replace(/^public\//, "")}`)),
+  "/spacebook-practice-hero.jpg",
+]);
+
+export function isPracticeDemoPhoto(photoUrl: string | null) {
+  if (!photoUrl) return false;
+  try {
+    return PRACTICE_DEMO_PHOTO_PATHS.has(new URL(photoUrl, "https://local.invalid").pathname);
+  } catch {
+    return false;
+  }
+}
+
 export const LEGACY_PRACTICE_ROOMS: Record<string, PracticeRoom> = {
   "spacebook-seed-gangnam/A룸": PRACTICE_ROOMS[0],
   "spacebook-seed-gangnam/B룸": PRACTICE_ROOMS[1],
@@ -121,12 +135,23 @@ export function practiceRoomValues(room: PracticeRoom, photoBase?: string) {
   const photoUrls = room.photoFiles.map(toUrl);
   return {
     name: room.name,
+    type: room.discipline,
     capacity: room.capacity,
     sizeM2: room.sizeM2,
     hourlyPrice: room.hourlyPrice,
     photoUrl: photoUrls[0],
     photoUrls,
     amenities: [...room.amenities],
+  };
+}
+
+export function practiceRoomSyncValues(room: PracticeRoom, photoBase?: string) {
+  const values = practiceRoomValues(room, photoBase);
+  return {
+    name: values.name,
+    photoUrl: values.photoUrl,
+    photoUrls: values.photoUrls,
+    amenities: values.amenities,
   };
 }
 
@@ -201,6 +226,7 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
     id: string;
     currentName: string;
     name: string;
+    type: string;
     photoUrl: string;
     photoUrls: string[];
     amenities: string[];
@@ -229,6 +255,7 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
       id: row.id,
       currentName: row.name,
       name: values.name,
+      type: values.type,
       photoUrl: values.photoUrl,
       photoUrls: values.photoUrls,
       amenities: values.amenities,

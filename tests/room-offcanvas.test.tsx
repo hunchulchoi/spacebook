@@ -78,6 +78,18 @@ describe("RoomOffcanvas", () => {
     const gallery = screen.getByRole("list", { name: "룸 사진" });
     expect(gallery.querySelectorAll("img")).toHaveLength(3);
     expect(gallery.querySelector('img[src="/rooms/meeting-room-a.jpg"]')).not.toBeNull();
+    expect(gallery.getAttribute("tabindex")).toBe("0");
+    expect(gallery.getAttribute("aria-keyshortcuts")).toContain("ArrowRight");
+    expect(screen.getAllByText("시연 이미지")).toHaveLength(3);
+  });
+
+  it("uses the legacy cover image when photoUrls are missing", () => {
+    const legacyRoom: RoomDetailData = { ...MOCK_ROOM, photoUrls: undefined };
+    render(<RoomOffcanvas isOpen room={legacyRoom} onClose={vi.fn()} />);
+
+    const gallery = screen.getByRole("list", { name: "룸 사진" });
+    expect(gallery.querySelectorAll("img")).toHaveLength(1);
+    expect(gallery.querySelector('img[src="/rooms/dance-practice.jpg"]')).not.toBeNull();
   });
 
   it("animates the drawer entering from the right and fades in its backdrop", () => {
