@@ -128,6 +128,19 @@ describe("/book redirect to /branch/[slug]", () => {
     expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
   });
 
+  it("accepts the formatted branch name (점 포함) in ?branch", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({ branch: "잠실테스트점" }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toMatch(/NEXT_REDIRECT/);
+    expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
+  });
+
   it("shows branch guidance instead of silently redirecting on an unknown ?branch", async () => {
     const el = await BookPage({
       searchParams: Promise.resolve({ branch: "bogus" }),

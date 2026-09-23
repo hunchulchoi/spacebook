@@ -329,6 +329,24 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("blocked package restored from the URL shows its reason in the panel", () => {
+    // props' 12:00–13:00 booking overlaps the Day package (10:00–17:00)
+    mount();
+    act(() => {
+      history.replaceState(
+        null,
+        "",
+        "/book/r1?room=r1&mode=day&day=0&party=4",
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    // reason appears both under the toggle and inside the package panel
+    expect(
+      screen.getAllByText(/다른 예약이 있습니다/).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Day 패키지 · 10:00–17:00/)).toBeTruthy();
+  });
+
   it("popstate with an un-restorable selection shows inline recovery guidance", () => {
     mount();
     act(() => {

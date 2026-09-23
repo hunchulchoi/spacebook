@@ -19,17 +19,41 @@ export default async function BookPage({
     .from(schema.branches)
     .orderBy(asc(schema.branches.createdAt));
 
-  // Legacy entry point: /book?branch=<id|slug> → /branch/<slug>
-  const branch = branchParam
-    ? (branches.find((b) => b.id === branchParam) ??
-      findBranchBySlug(branches, branchParam))
-    : branches[0];
+  if (branches.length === 0) {
+    return (
+      <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
+        등록된 지점이 없습니다.
+      </p>
+    );
+  }
+
+  const slugMap = assignBranchSlugs(branches);
+  const slugById = (id: string) => slugMap.get(id) ?? "";
+
+  // Legacy entry point: /book?branch=<id|slug|name> → /branch/<slug>
+  let branch: (typeof branches)[number] | undefined;
+  if (branchParam) {
+    let decoded = branchParam;
+    try {
+      decoded = decodeURIComponent(branchParam);
+    } catch {
+      // keep raw value
+    }
+    const target = decoded.trim().toLowerCase();
+    // same resolution order as /branch/[slug]: assigned slug wins,
+    // then the name aliases — only then is the value "unknown"
+    branch =
+      branches.find((b) => b.id === branchParam) ??
+      branches.find((b) => slugById(b.id).toLowerCase() === target) ??
+      findBranchBySlug(branches, decoded);
+  } else {
+    branch = branches[0];
+  }
 
   // An explicit branch value that resolves to nothing must not silently
   // fall back to the first branch — show the picker so a stale or bogus
   // deep link can't start a booking at the wrong site.
   if (branchParam && !branch) {
-    const slugMap = assignBranchSlugs(branches);
     // keep ?room only on the link for the branch that actually owns it
     const [roomRow] = roomParam
       ? await db
@@ -83,6 +107,8 @@ export default async function BookPage({
     );
   }
 
+  const slug = encodeURIComponent(slugById(branch.id) || branch.id);
+
   // Keep ?room only when it actually belongs to the resolved branch
   let validRoomId: string | undefined;
   if (roomParam) {
@@ -93,9 +119,6 @@ export default async function BookPage({
     if (roomRow?.branchId === branch.id) validRoomId = roomParam;
   }
 
-  const slug = encodeURIComponent(
-    assignBranchSlugs(branches).get(branch.id) ?? branch.id,
-  );
   redirect(
     validRoomId
       ? `/branch/${slug}?room=${encodeURIComponent(validRoomId)}`

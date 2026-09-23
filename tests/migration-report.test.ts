@@ -306,6 +306,13 @@ describe("ledgerFilePath", () => {
       path.join(process.cwd(), "fixtures", "legacy-ledger.csv"),
     );
   });
+
+  it("treats a whitespace-only override as unset", () => {
+    process.env.LEGACY_LEDGER_PATH = "   ";
+    expect(ledgerFilePath()).toBe(
+      path.join(process.cwd(), "fixtures", "legacy-ledger.csv"),
+    );
+  });
 });
 
 describe("AdminMigrationPage error path", () => {
@@ -322,7 +329,8 @@ describe("AdminMigrationPage error path", () => {
     );
     const html = renderToStaticMarkup(await Page());
     expect(html).toContain("원장 파일을 읽을 수 없습니다");
-    // operator action: the env var that remaps the ledger location
+    // the resolved path and the env var that remaps it
+    expect(html).toContain("/nonexistent/missing-ledger.csv");
     expect(html).toContain("LEGACY_LEDGER_PATH");
   });
 });

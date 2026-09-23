@@ -8,9 +8,9 @@ import { formatBranchKoreanName } from "@/lib/branches";
  * PoC fixture under `fixtures/` is used.
  */
 export function ledgerFilePath(): string {
+  const override = process.env.LEGACY_LEDGER_PATH?.trim();
   return (
-    process.env.LEGACY_LEDGER_PATH ||
-    path.join(process.cwd(), "fixtures", "legacy-ledger.csv")
+    override || path.join(process.cwd(), "fixtures", "legacy-ledger.csv")
   );
 }
 

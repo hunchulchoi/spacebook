@@ -93,8 +93,8 @@ export default async function AdminMigrationPage() {
           레거시 데이터 대사 (PoC)
         </h1>
         <p className="mt-1 text-[13px] text-muted">
-          fixtures/legacy-ledger.csv ↔ 신규 DB 예약을 (지점·룸·시작·종료·금액)
-          키로 대사합니다
+          {ledgerPath} ↔ 신규 DB 예약을 (지점·룸·시작·종료·금액) 키로
+          대사합니다
         </p>
       </div>
 

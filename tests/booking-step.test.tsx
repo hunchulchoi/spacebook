@@ -231,7 +231,48 @@ describe("BookingStep", () => {
       createElement(BookingStep, { ...props, bookings: [] }),
     );
     expect(free).not.toContain("다른 예약이 있습니다");
-    expect(free).not.toContain("시작 시간이 지났습니다");
+    // actual rendered form is "시작 시간(HH:MM)이 지났습니다"
+    expect(free).not.toMatch(/시작 시간\([^)]*\)이 지났습니다/);
+  });
+
+  it("explains why Overnight is disabled — booking overlap", () => {
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        bookings: [
+          {
+            // KST 20:00–21:00 sits inside Overnight 19:00–익일08:00
+            start: new Date(d0 + 20 * H).toISOString(),
+            end: new Date(d0 + 21 * H).toISOString(),
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    const onBtn = h.match(
+      /<button[^>]*>([^<]*Overnight 패키지[^<]*)<\/button>/,
+    );
+    expect(onBtn?.[0]).toContain("disabled");
+    expect(h).toContain("다른 예약이 있습니다");
+    // Day (10:00–17:00) is unaffected
+    const dayBtn = h.match(/<button[^>]*>([^<]*Day 패키지[^<]*)<\/button>/);
+    expect(dayBtn?.[0]).not.toContain("disabled");
+  });
+
+  it("explains when the Overnight start has already passed", () => {
+    // KST 20:00 — both package starts (10:00, 19:00) have elapsed
+    const h = renderToStaticMarkup(
+      createElement(BookingStep, {
+        ...props,
+        bookings: [],
+        nowMs: d0 + 20 * H,
+      }),
+    );
+    const onBtn = h.match(
+      /<button[^>]*>([^<]*Overnight 패키지[^<]*)<\/button>/,
+    );
+    expect(onBtn?.[0]).toContain("disabled");
+    expect(h).toMatch(/시작 시간\(19:00\)이 지났습니다/);
   });
 
   it("hides past slots entirely instead of disabling them", () => {
