@@ -4,6 +4,7 @@ import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import * as schema from "../db/schema";
 import {
   DEMO_CUSTOMERS,
+  demoDayKey,
   generateDemoBookings,
   type DemoRoomSpec,
 } from "../lib/demo-data";
@@ -90,9 +91,7 @@ async function main() {
     }
     // room-days already carrying demo rows are skipped on re-runs
     if (r.idempotencyKey?.startsWith("demo:")) {
-      const ds =
-        Math.floor((r.start.getTime() + KST) / DAY) * DAY - KST;
-      skipDays.add(`${r.roomId}:${ds}`);
+      skipDays.add(demoDayKey(r.roomId, r.start.getTime()));
     }
   }
 
@@ -115,7 +114,9 @@ async function main() {
     now,
     pastDays: PAST_DAYS,
     futureDays: FUTURE_DAYS,
-    seed: process.env.DEMO_SEED ? Number(process.env.DEMO_SEED) : undefined,
+    seed: Number.isFinite(Number(process.env.DEMO_SEED))
+      ? Number(process.env.DEMO_SEED)
+      : undefined,
   });
   console.log(`generated ${specs.length} booking specs`);
 
@@ -137,34 +138,57 @@ async function main() {
 
   let inserted = 0;
   let skipped = 0;
-  const CHUNK = 100;
-  for (let i = 0; i < specs.length; i += CHUNK) {
-    const chunk = specs.slice(i, i + CHUNK).map((b) => ({
-      branchId: b.branchId,
-      roomId: b.roomId,
-      customerId:
+  let failedDays = 0;
+  // one transaction per room-day — a crash/conflict leaves the day fully
+  // absent (retryable) rather than partially seeded but skipped forever
+  const byDay = new Map<string, typeof specs>();
+  for (const b of specs) {
+    const key = demoDayKey(b.roomId, b.startAt.getTime());
+    const list = byDay.get(key) ?? [];
+    list.push(b);
+    byDay.set(key, list);
+  }
+  for (const [dayKey, daySpecs] of byDay) {
+    const rows = daySpecs.map((b) => {
+      const phone =
         b.customerIndex === null
           ? null
-          : (customerId.get(DEMO_CUSTOMERS[b.customerIndex].phone) ?? null),
-      startAt: b.startAt,
-      endAt: b.endAt,
-      partySize: b.partySize,
-      status: b.status,
-      totalPrice: b.totalPrice,
-      idempotencyKey: b.idempotencyKey,
-      blockReason: b.blockReason ?? null,
-      blockBatchId: b.blockBatchId ?? null,
-      refundRate: b.refundRate ?? null,
-      refundAmount: b.refundAmount ?? null,
-      updatedBy: "seed-demo",
-    }));
-    const res = await db
-      .insert(schema.slotBookings)
-      .values(chunk)
-      .onConflictDoNothing()
-      .returning({ id: schema.slotBookings.id });
-    inserted += res.length;
-    skipped += chunk.length - res.length;
+          : DEMO_CUSTOMERS[b.customerIndex].phone;
+      const cid = phone === null ? null : customerId.get(phone);
+      if (phone !== null && !cid) {
+        throw new Error(`demo customer missing after upsert: ${phone}`);
+      }
+      return {
+        branchId: b.branchId,
+        roomId: b.roomId,
+        customerId: cid ?? null,
+        startAt: b.startAt,
+        endAt: b.endAt,
+        partySize: b.partySize,
+        status: b.status,
+        totalPrice: b.totalPrice,
+        idempotencyKey: b.idempotencyKey,
+        blockReason: b.blockReason ?? null,
+        blockBatchId: b.blockBatchId ?? null,
+        refundRate: b.refundRate ?? null,
+        refundAmount: b.refundAmount ?? null,
+        updatedBy: "seed-demo",
+      };
+    });
+    try {
+      const res = await db.transaction(async (tx) =>
+        tx
+          .insert(schema.slotBookings)
+          .values(rows)
+          .onConflictDoNothing()
+          .returning({ id: schema.slotBookings.id }),
+      );
+      inserted += res.length;
+      skipped += rows.length - res.length;
+    } catch (e) {
+      failedDays++;
+      console.warn(`room-day ${dayKey} failed:`, (e as Error).message);
+    }
   }
 
   const byStatus = specs.reduce<Record<string, number>>((acc, b) => {
@@ -174,6 +198,7 @@ async function main() {
   console.log("demo seed done:", {
     inserted,
     skipped,
+    failedDays,
     customers: customerId.size,
     byStatus,
     range: `${from.toISOString().slice(0, 10)} → ${to.toISOString().slice(0, 10)}`,

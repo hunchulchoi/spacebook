@@ -103,6 +103,21 @@ function pseudoUuid(rand: () => number): string {
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${hex(4)}-${hex(12)}`;
 }
 
+/** FNV-1a — derive a stable 32-bit seed from a string key. */
+function hash32(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** `${roomId}:${kstDayStartMs}` — the skip/grouping unit for seed runs. */
+export function demoDayKey(roomId: string, startMs: number): string {
+  return `${roomId}:${kstDayStart(startMs)}`;
+}
+
 export function generateDemoBookings(opts: {
   rooms: DemoRoomSpec[];
   /** live bookings already in the DB, keyed by roomId — generated rows avoid them */
@@ -124,25 +139,24 @@ export function generateDemoBookings(opts: {
   const baseSeed = opts.seed ?? 20260922;
   const out: DemoBookingSpec[] = [];
 
-  for (const [ri, room] of opts.rooms.entries()) {
-    // per-room stream — skipping days/adding rooms never reshuffles others
-    const rand = mulberry32(baseSeed + ri * 0x9e3779b9);
+  for (const room of opts.rooms) {
+    // room-wide occupancy — overnight tails (end 08:00 next KST day) stay
+    // visible to the following day's placements
     const busy: IntervalStatus[] = [...(opts.existing?.[room.id] ?? [])];
     const day0 = kstDayStart(now) - pastDays * DAY;
     const days = pastDays + futureDays;
 
     for (let d = 0; d < days; d++) {
       const dayStart = day0 + d * DAY;
-      if (opts.skipDays?.has(`${room.id}:${dayStart}`)) continue;
+      if (opts.skipDays?.has(demoDayKey(room.id, dayStart))) continue;
+      // per-room-day stream — skips/reorders never perturb other days
+      const rand = mulberry32(
+        baseSeed ^ hash32(`${room.id}:${dayStart}`),
+      );
       const weekend = [0, 6].includes(kstWeekday(dayStart));
-      const dayBusy: IntervalStatus[] = [];
 
       const fits = (s: number, e: number) =>
-        !bufferConflicts(s, e, room.bufferMinutes, [
-          ...busy,
-          ...dayBusy,
-        ]) &&
-        !dayBusy.some((x) => s < x.end && x.start < e);
+        !bufferConflicts(s, e, room.bufferMinutes, busy);
 
       const place = (
         s: number,
@@ -150,7 +164,7 @@ export function generateDemoBookings(opts: {
         mode: PriceMode,
         status?: BookingStatus,
       ) => {
-        const st =
+        let st =
           status ??
           (e <= now ? "confirmed" : s <= now ? "in_use" : "confirmed");
         const isBlock = st === "blocked";
@@ -190,7 +204,17 @@ export function generateDemoBookings(opts: {
           mode,
           idempotencyKey: `demo:${room.id}:${new Date(s).toISOString()}`,
         };
-        dayBusy.push({ start: s, end: e, status: st });
+        // ~6% of confirmed guest bookings become cancellations —
+        // in_use/blocked are never cancelled
+        if (st === "confirmed" && rand() < 0.06) {
+          st = "cancelled";
+          booking.status = st;
+          booking.refundRate = [0, 50, 100][Math.floor(rand() * 3)];
+          booking.refundAmount = Math.round(
+            (booking.totalPrice * booking.refundRate) / 100,
+          );
+        }
+        busy.push({ start: s, end: e, status: st });
         out.push(booking);
         return booking;
       };
@@ -257,12 +281,13 @@ export function generateDemoBookings(opts: {
         placed++;
       }
 
-      // occasional emergency-style block in a free afternoon gap
+      // occasional emergency-style block in a free gap
       if (rand() < 0.05 && !packagePlaced) {
         for (let attempt = 0; attempt < 8; attempt++) {
           const durH = 1 + Math.floor(rand() * 3);
           const spanSlots = (close - open) / HALF;
           const durSlots = durH * 2;
+          if (durSlots >= spanSlots) continue;
           const startSlot = Math.floor(rand() * (spanSlots - durSlots));
           const s = open + startSlot * HALF;
           const e = s + durSlots * HALF;
@@ -274,17 +299,6 @@ export function generateDemoBookings(opts: {
           break;
         }
       }
-    }
-  }
-
-  // ~6% of guest bookings become cancellations with refund fields
-  const cancelRand = mulberry32(baseSeed ^ 0x5eed);
-  for (const b of out) {
-    if (b.status === "blocked") continue;
-    if (cancelRand() < 0.06) {
-      b.status = "cancelled";
-      b.refundRate = [0, 50, 100][Math.floor(cancelRand() * 3)];
-      b.refundAmount = Math.round((b.totalPrice * b.refundRate) / 100);
     }
   }
 

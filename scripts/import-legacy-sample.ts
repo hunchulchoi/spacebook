@@ -28,7 +28,7 @@ const client = postgres(url, { prepare: false });
 const db = drizzle(client, { schema });
 
 const photoBase =
-  (process.env.S3_PUBLIC_URL ?? "http://s3.devfor.link").replace(/\/+$/, "") +
+  (process.env.S3_PUBLIC_URL ?? "https://s3.devfor.link").replace(/\/+$/, "") +
   "/" +
   (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
 
@@ -45,14 +45,14 @@ const ROOM_METAS: Record<string, RoomMeta> = {
     capacity: 6,
     sizeM2: 22,
     hourlyPrice: 15000,
-    photoUrl: `${photoBase}/rooms/room-a.jpg`,
+    photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
     amenities: ["wifi", "projector", "whiteboard"],
   },
   "spacebook-seed-gangnam/B룸": {
     capacity: 10,
     sizeM2: 45,
     hourlyPrice: 25000,
-    photoUrl: `${photoBase}/rooms/room-b.jpg`,
+    photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
     amenities: ["wifi", "tv", "speaker", "coffee"],
   },
   "legacy-jamsil/A룸": {
@@ -119,31 +119,40 @@ async function main() {
 
   const roomId = async (bId: string, bName: string, room: string) => {
     const key = `${bName}/${room}`;
-    const meta = ROOM_METAS[key] ?? {
-      capacity: 4,
-      sizeM2: 20,
-      hourlyPrice: 10000,
-      photoUrl: `${photoBase}/rooms/room-a.jpg`,
-      amenities: ["wifi"],
-    };
+    const explicitMeta = ROOM_METAS[key];
     if (!roomCache.has(key)) {
       const [found] = await db
         .select()
         .from(schema.rooms)
         .where(and(eq(schema.rooms.branchId, bId), eq(schema.rooms.name, room)));
       if (found) {
-        await db
-          .update(schema.rooms)
-          .set(meta)
-          .where(eq(schema.rooms.id, found.id));
+        // Backfill only when metadata is missing to protect existing operator data
+        if (explicitMeta && (found.sizeM2 <= 0 || !found.photoUrl)) {
+          await db
+            .update(schema.rooms)
+            .set({
+              sizeM2: found.sizeM2 > 0 ? found.sizeM2 : explicitMeta.sizeM2,
+              photoUrl: found.photoUrl ?? explicitMeta.photoUrl,
+              amenities: found.amenities.length > 0 ? found.amenities : explicitMeta.amenities,
+              capacity: found.capacity > 0 ? found.capacity : explicitMeta.capacity,
+            })
+            .where(eq(schema.rooms.id, found.id));
+        }
         roomCache.set(key, found.id);
       } else {
+        const initialMeta = explicitMeta ?? {
+          capacity: 4,
+          sizeM2: 20,
+          hourlyPrice: 10000,
+          photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
+          amenities: ["wifi"],
+        };
         const [created] = await db
           .insert(schema.rooms)
           .values({
             branchId: bId,
             name: room,
-            ...meta,
+            ...initialMeta,
           })
           .returning();
         roomCache.set(key, created.id);

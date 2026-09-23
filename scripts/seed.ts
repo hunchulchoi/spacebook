@@ -40,7 +40,7 @@ async function main() {
     .where(eq(schema.rooms.branchId, branch.id));
 
   const photoBase =
-    (process.env.S3_PUBLIC_URL ?? "http://s3.devfor.link").replace(/\/+$/, "") +
+    (process.env.S3_PUBLIC_URL ?? "https://s3.devfor.link").replace(/\/+$/, "") +
     "/" +
     (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
   interface RoomSpec {
@@ -55,14 +55,14 @@ async function main() {
       capacity: 6,
       sizeM2: 22,
       hourlyPrice: 15000,
-      photoUrl: `${photoBase}/rooms/room-a.jpg`,
+      photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
       amenities: ["wifi", "projector", "whiteboard"],
     },
     B룸: {
       capacity: 10,
       sizeM2: 45,
       hourlyPrice: 25000,
-      photoUrl: `${photoBase}/rooms/room-b.jpg`,
+      photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
       amenities: ["wifi", "tv", "speaker", "coffee"],
     },
   };

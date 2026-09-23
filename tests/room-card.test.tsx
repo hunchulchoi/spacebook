@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RoomCard, type RoomCardData } from "@/components/room-card";
@@ -79,6 +80,48 @@ describe("RoomCard", () => {
 
   it("photo has descriptive Korean alt text", () => {
     expect(html).toContain('alt="A룸 공간 사진"');
+  });
+});
+
+describe("RoomCard client fallback behavior", () => {
+  afterEach(async () => {
+    const { cleanup } = await import("@testing-library/react");
+    cleanup();
+  });
+
+  it("primary fallback: broken image switches to /spacebook-demo-room.png", async () => {
+    const { render, screen, fireEvent } = await import("@testing-library/react");
+    render(createElement(RoomCard, { room }));
+    const img = screen.getByRole("img", { name: "A룸 공간 사진" });
+    expect(img.getAttribute("src")).toBe("http://s3.devfor.link/spacebook/rooms/a.jpg");
+
+    fireEvent.error(img);
+    expect(img.getAttribute("src")).toBe("/spacebook-demo-room.png");
+  });
+
+  it("secondary fallback: demo image failure gracefully transitions to text placeholder", async () => {
+    const { render, screen, fireEvent } = await import("@testing-library/react");
+    render(createElement(RoomCard, { room }));
+    const img = screen.getByRole("img", { name: "A룸 공간 사진" });
+
+    // 1st error -> demo image
+    fireEvent.error(img);
+    expect(img.getAttribute("src")).toBe("/spacebook-demo-room.png");
+
+    // 2nd error -> text placeholder
+    fireEvent.error(img);
+    expect(screen.queryByRole("img", { name: "A룸 공간 사진" })).toBeNull();
+    expect(screen.getByText("사진 준비 중")).toBeDefined();
+  });
+
+  it("syncs imgSrc when room.photoUrl prop changes", async () => {
+    const { render, screen, rerender } = await import("@testing-library/react");
+    const { rerender: re } = render(createElement(RoomCard, { room }));
+    const img = screen.getByRole("img", { name: "A룸 공간 사진" });
+    expect(img.getAttribute("src")).toBe("http://s3.devfor.link/spacebook/rooms/a.jpg");
+
+    re(createElement(RoomCard, { room: { ...room, photoUrl: "https://s3.devfor.link/spacebook/rooms/b.jpg" } }));
+    expect(screen.getByRole("img", { name: "A룸 공간 사진" }).getAttribute("src")).toBe("https://s3.devfor.link/spacebook/rooms/b.jpg");
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type RoomAvailability = "available" | "booked" | "in_use" | "blocked";
 
@@ -47,6 +47,11 @@ const AMENITY_LABEL: Record<string, string> = {
 export function RoomCard({ room }: { room: RoomCardData }) {
   const badge = BADGE[room.availability];
   const [imgSrc, setImgSrc] = useState<string | null>(room.photoUrl);
+
+  useEffect(() => {
+    setImgSrc(room.photoUrl);
+  }, [room.photoUrl]);
+
   const specs = [
     `최대 ${room.capacity}명`,
     `${room.sizeM2}㎡`,
@@ -69,6 +74,8 @@ export function RoomCard({ room }: { room: RoomCardData }) {
             onError={() => {
               if (imgSrc !== "/spacebook-demo-room.png") {
                 setImgSrc("/spacebook-demo-room.png");
+              } else {
+                setImgSrc(null);
               }
             }}
           />
