@@ -27,13 +27,62 @@ if (!url) throw new Error("DATABASE_URL is not set");
 const client = postgres(url, { prepare: false });
 const db = drizzle(client, { schema });
 
-const ROOM_RATES: Record<string, number> = {
-  "spacebook-seed-gangnam/A룸": 15000,
-  "spacebook-seed-gangnam/B룸": 25000,
-  "legacy-jamsil/A룸": 10000,
-  "legacy-jamsil/B룸": 18000,
-  "legacy-hongdae/회의실1": 12000,
-  "legacy-hongdae/회의실2": 20000,
+const photoBase =
+  (process.env.S3_PUBLIC_URL ?? "http://s3.devfor.link").replace(/\/+$/, "") +
+  "/" +
+  (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
+
+interface RoomMeta {
+  capacity: number;
+  sizeM2: number;
+  hourlyPrice: number;
+  photoUrl: string;
+  amenities: string[];
+}
+
+const ROOM_METAS: Record<string, RoomMeta> = {
+  "spacebook-seed-gangnam/A룸": {
+    capacity: 6,
+    sizeM2: 22,
+    hourlyPrice: 15000,
+    photoUrl: `${photoBase}/rooms/room-a.jpg`,
+    amenities: ["wifi", "projector", "whiteboard"],
+  },
+  "spacebook-seed-gangnam/B룸": {
+    capacity: 10,
+    sizeM2: 45,
+    hourlyPrice: 25000,
+    photoUrl: `${photoBase}/rooms/room-b.jpg`,
+    amenities: ["wifi", "tv", "speaker", "coffee"],
+  },
+  "legacy-jamsil/A룸": {
+    capacity: 4,
+    sizeM2: 18,
+    hourlyPrice: 10000,
+    photoUrl: `${photoBase}/rooms/focus-room.jpg`,
+    amenities: ["wifi", "whiteboard", "coffee"],
+  },
+  "legacy-jamsil/B룸": {
+    capacity: 8,
+    sizeM2: 36,
+    hourlyPrice: 18000,
+    photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
+    amenities: ["wifi", "projector", "speaker"],
+  },
+  "legacy-hongdae/회의실1": {
+    capacity: 6,
+    sizeM2: 28,
+    hourlyPrice: 12000,
+    photoUrl: `${photoBase}/rooms/studio-room.jpg`,
+    amenities: ["wifi", "speaker", "coffee"],
+  },
+  "legacy-hongdae/회의실2": {
+    capacity: 8,
+    sizeM2: 38,
+    hourlyPrice: 20000,
+    photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
+    amenities: ["wifi", "projector", "whiteboard", "tv"],
+  },
 };
 
 async function main() {
@@ -70,12 +119,23 @@ async function main() {
 
   const roomId = async (bId: string, bName: string, room: string) => {
     const key = `${bName}/${room}`;
+    const meta = ROOM_METAS[key] ?? {
+      capacity: 4,
+      sizeM2: 20,
+      hourlyPrice: 10000,
+      photoUrl: `${photoBase}/rooms/room-a.jpg`,
+      amenities: ["wifi"],
+    };
     if (!roomCache.has(key)) {
       const [found] = await db
         .select()
         .from(schema.rooms)
         .where(and(eq(schema.rooms.branchId, bId), eq(schema.rooms.name, room)));
       if (found) {
+        await db
+          .update(schema.rooms)
+          .set(meta)
+          .where(eq(schema.rooms.id, found.id));
         roomCache.set(key, found.id);
       } else {
         const [created] = await db
@@ -83,7 +143,7 @@ async function main() {
           .values({
             branchId: bId,
             name: room,
-            hourlyPrice: ROOM_RATES[key] ?? 10000,
+            ...meta,
           })
           .returning();
         roomCache.set(key, created.id);

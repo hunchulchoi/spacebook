@@ -13,4 +13,23 @@ describe("demo room image", () => {
     );
     expect(image.byteLength).toBeGreaterThan(10_000);
   });
+
+  it("ships benchmarked high-quality room and hero images", async () => {
+    const images = [
+      "public/spacebook-hero.jpg",
+      "public/rooms/room-a.jpg",
+      "public/rooms/room-b.jpg",
+      "public/rooms/meeting-room-a.jpg",
+      "public/rooms/seminar-room-b.jpg",
+      "public/rooms/studio-room.jpg",
+      "public/rooms/focus-room.jpg",
+    ];
+
+    for (const relPath of images) {
+      const data = await readFile(path.join(process.cwd(), relPath));
+      // JPEG magic numbers: 0xFF, 0xD8, 0xFF
+      expect(data.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+      expect(data.byteLength).toBeGreaterThan(50_000);
+    }
+  });
 });

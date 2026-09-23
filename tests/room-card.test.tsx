@@ -70,6 +70,16 @@ describe("RoomCard", () => {
   it("whole card is a single link to room selection (≤2 taps)", () => {
     expect(html).toContain('href="/book/r1"');
   });
+
+  it("has spring hover/active feedback and tabular price numerals", () => {
+    expect(html).toMatch(/hover:scale-\[1\.0[12]\]|active:scale-\[0\.98\]/);
+    expect(html).toMatch(/tabular-nums|font-variant-numeric/);
+    expect(html).toMatch(/transition-/);
+  });
+
+  it("photo has descriptive Korean alt text", () => {
+    expect(html).toContain('alt="A룸 공간 사진"');
+  });
 });
 
 describe("availabilityOf", () => {

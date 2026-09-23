@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 
 export type RoomAvailability = "available" | "booked" | "in_use" | "blocked";
 
@@ -43,6 +46,7 @@ const AMENITY_LABEL: Record<string, string> = {
 
 export function RoomCard({ room }: { room: RoomCardData }) {
   const badge = BADGE[room.availability];
+  const [imgSrc, setImgSrc] = useState<string | null>(room.photoUrl);
   const specs = [
     `최대 ${room.capacity}명`,
     `${room.sizeM2}㎡`,
@@ -51,22 +55,28 @@ export function RoomCard({ room }: { room: RoomCardData }) {
   return (
     <Link
       href={`/book/${room.id}`}
-      className="block rounded-card border border-border bg-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 hover:border-accent"
+      className="group block rounded-card border border-border bg-surface shadow-card transition-all duration-500 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.01] hover:border-accent hover:shadow-modal active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
     >
-      <div className="relative">
-        {room.photoUrl ? (
+      <div className="relative overflow-hidden rounded-t-card">
+        {imgSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={room.photoUrl}
-            alt=""
-            className="aspect-[16/9] w-full rounded-t-card object-cover"
+            src={imgSrc}
+            alt={`${room.name} 공간 사진`}
+            className="aspect-[16/9] w-full object-cover transition-transform duration-500 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
             loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (imgSrc !== "/spacebook-demo-room.png") {
+                setImgSrc("/spacebook-demo-room.png");
+              }
+            }}
           />
         ) : (
           <div
             role="img"
             aria-label={`${room.name} 사진 없음`}
-            className="flex aspect-[16/9] w-full items-center justify-center rounded-t-card bg-canvas text-muted"
+            className="flex aspect-[16/9] w-full items-center justify-center bg-canvas text-muted"
           >
             사진 준비 중
           </div>
@@ -79,8 +89,10 @@ export function RoomCard({ room }: { room: RoomCardData }) {
       </div>
       <div className="p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h3 className="text-[17px] font-semibold text-ink">{room.name}</h3>
-          <p className="text-[15px] font-medium text-accent">
+          <h3 className="break-keep text-[17px] font-semibold text-ink">
+            {room.name}
+          </h3>
+          <p className="tabular-nums text-[15px] font-medium text-accent">
             {room.hourlyPrice.toLocaleString("ko-KR")}원
             <span className="text-[12px] font-normal text-muted"> /시간</span>
           </p>

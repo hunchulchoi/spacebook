@@ -88,8 +88,66 @@
   --font-mono: var(--font-geist-mono), monospace;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
+}
+
+/* Landing — scroll reveal only after JS enables .reveal-enabled (no FOUC hide) */
+.reveal-enabled [data-reveal]:not([data-revealed="true"]) {
+  opacity: 0;
+  transform: translateY(1.25rem);
+  filter: blur(3px);
+  transition:
+    opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--index, 0) * 80ms);
+}
+
+.reveal-enabled [data-reveal][data-revealed="true"] {
+  opacity: 1;
+  transform: translateY(0);
+  filter: blur(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal-enabled [data-reveal],
+  .reveal-enabled [data-reveal]:not([data-revealed="true"]) {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+
+  .landing-orb {
+    animation: none !important;
+  }
+}
+
+@keyframes landing-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+
+.landing-orb-a {
+  animation: landing-float 7s ease-in-out infinite;
+}
+
+.landing-orb-b {
+  animation: landing-float 9s ease-in-out infinite reverse;
 }

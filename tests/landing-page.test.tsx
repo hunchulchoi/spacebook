@@ -1,0 +1,57 @@
+import { describe, it, expect } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { LandingPage } from "@/components/landing-page";
+
+describe("LandingPage", () => {
+  const html = renderToStaticMarkup(createElement(LandingPage));
+
+  it("puts Spacebook brand at hero level, not only in nav", () => {
+    expect(html).toMatch(/<h1[^>]*>[\s\S]*Spacebook[\s\S]*<\/h1>/);
+    expect(html).toContain('data-brand-symbol="spacebook"');
+  });
+
+  it("primary CTA goes to /book with prominent sizing", () => {
+    expect(html).toContain('href="/book"');
+    expect(html).toMatch(/예약하기|룸 고르기|지금 예약/);
+    expect(html).toMatch(/px-8|py-4|text-\[1[67]px\]|text-lg/);
+  });
+
+  it("uses semantic landmarks and lang-friendly Korean keep-all", () => {
+    expect(html).toContain("<main");
+    expect(html).toContain("<nav");
+    expect(html).toContain("<footer");
+    expect(html).toContain("break-keep");
+  });
+
+  it("avoids AI purple palette and raw Tailwind color utilities", () => {
+    expect(html).not.toMatch(
+      /(text|bg|border|ring|outline|from|to|via)-(purple|violet|indigo)-\d/,
+    );
+    expect(html).not.toMatch(
+      /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|pink|teal)-\d/,
+    );
+  });
+
+  it("features section is a bento grid, not three equal cards", () => {
+    expect(html).toContain('aria-label="주요 기능"');
+    expect(html).toMatch(/grid-cols-|col-span-/);
+    expect(html).not.toMatch(/grid-cols-3(?!\s)/);
+  });
+
+  it("has scroll-reveal hooks and spring hover on interactive CTAs", () => {
+    expect(html).toContain("data-reveal");
+    expect(html).toMatch(/hover:scale-\[1\.02\]|active:scale-\[0\.98\]/);
+  });
+
+  it("copy stays concrete Korean without AI clichés", () => {
+    expect(html).not.toMatch(/혁신적인|원활한|차세대|게임 체인저|한 차원 높은/);
+    expect(html).toMatch(/시간 단위|도어락|예약/);
+    expect(html).not.toMatch(/알림으로 도착|알림톡으로 발송/);
+  });
+
+  it("uses local spacebook hero image instead of external picsum placeholder", () => {
+    expect(html).toContain('src="/spacebook-hero.jpg"');
+    expect(html).not.toContain("picsum.photos");
+  });
+});

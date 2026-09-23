@@ -1,0 +1,53 @@
+# 마케팅 랜딩 + 예약 진입 UI 리디자인
+
+## 배경
+
+- `/` 는 `/book` 리다이렉트만 했고, 브랜드 랜딩이 없었다.
+- redesign-skill / Warm Ops 토큰을 유지한 채 진입 경험을 강화한다.
+
+## 변경 사항
+
+### 1. `/` 마케팅 랜딩 (`components/landing-page.tsx`)
+
+- Warm Ops 팔레트 + Pretendard 유지 (보라 AI 그라데이션 금지)
+- 아키타입: Warm Editorial × Editorial Split
+- Hero: Spacebook 브랜드를 `h1` 로 전면 배치, CTA → `/book`
+- Features: 비대칭 bento (`md:col-span-7/5`), 3열 균등 카드 금지
+- Steps: 지그재그 번호 리스트
+- Floating glass nav, noise overlay, scroll reveal (`RevealRoot` + `data-reveal`)
+- CTA spring hover (`scale 1.02` / `0.98`, cubic-bezier 0.16,1,0.3,1)
+
+### 2. `/book` 진입 폴리시
+
+- `BookEntryHeader`: 강한 타이포 + `break-keep` + Spacebook eyebrow
+- `RoomCard`: hover/active spring, `tabular-nums` 요금, 한국어 `alt`
+- 지점 칩: hover scale 피드백
+
+### 3. 라우팅
+
+- `app/page.tsx`: redirect 제거 → `<LandingPage />`
+- `/book` 예약 플로우는 그대로
+
+## 테스트
+
+- `tests/landing-page.test.tsx`
+- `tests/book-entry.test.tsx`
+- `tests/room-card.test.tsx` (hover/alt 추가)
+- `tests/shell.test.tsx`: `/` → LandingPage 렌더 회귀
+
+### 검수 반영 (Codex)
+
+- reveal: JS 없을 때 CTA 숨김 방지 — `.reveal-enabled` opt-in 후에만 fade
+- PIN 카피: “알림 도착” → “확정 화면에서 확인” (실구현과 일치)
+- `prefers-reduced-motion` 시 `scroll-behavior: auto`
+- `shell.test`: `/` → LandingPage 렌더 회귀 테스트 복구
+
+## 산출물
+
+| 경로 | 역할 |
+|------|------|
+| `components/landing-page.tsx` | 랜딩 UI |
+| `components/reveal-root.tsx` | IntersectionObserver reveal |
+| `components/book-entry-header.tsx` | 예약 목록 헤더 |
+| `app/globals.css` | reveal / float keyframes |
+
