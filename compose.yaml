@@ -54,6 +54,7 @@ services:
       LOOKUP_CODE_SECRET: ${LOOKUP_CODE_SECRET:?LOOKUP_CODE_SECRET required}
       EXTEND_TOKEN_SECRET: ${EXTEND_TOKEN_SECRET:-${LOOKUP_CODE_SECRET}}
       ACCESS_PIN_SECRET: ${ACCESS_PIN_SECRET:?ACCESS_PIN_SECRET required}
+      KAKAO_JS_KEY: ${KAKAO_JS_KEY:-}
     init: true
     # sablier가 stop/start를 관리하므로 자동 재시작 끔
     restart: "no"
