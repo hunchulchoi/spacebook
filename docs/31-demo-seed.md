@@ -16,6 +16,8 @@ DEMO_SEED=7 npm run db:seed-demo  # 다른 배치
 사전 조건: 룸이 존재해야 한다(`npm run db:seed` 등). 룸이 없으면 아무것도
 하지 않고 종료.
 
+2026-09-23부터 기본 룸 시드는 댄스·연기·뮤지컬·보컬·악기 연습실을 생성한다. 기존 A룸/B룸은 ID와 예약을 유지한 채 표시 정보만 갱신한다. 기존 개발 DB의 8개 공간 표시 정보 변경 및 실제 사진 업로드 절차는 [공연 연습 공간 콘셉트 적용](32-performance-practice-spaces.md)을 참조한다.
+
 ## 구성
 
 - `lib/demo-data.ts` — 순수 생성기. `mulberry32` seeded RNG로 결정적.

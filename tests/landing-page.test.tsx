@@ -51,7 +51,14 @@ describe("LandingPage", () => {
   });
 
   it("uses local spacebook hero image instead of external picsum placeholder", () => {
-    expect(html).toContain('src="/spacebook-hero.jpg"');
+    expect(html).toContain('src="/spacebook-practice-hero.jpg"');
     expect(html).not.toContain("picsum.photos");
+  });
+
+  it("describes performing-arts practice spaces instead of meeting rooms", () => {
+    for (const discipline of ["댄스", "연기", "뮤지컬", "보컬", "악기"]) {
+      expect(html).toContain(discipline);
+    }
+    expect(html).not.toMatch(/회의실|미팅룸|세미나룸/);
   });
 });

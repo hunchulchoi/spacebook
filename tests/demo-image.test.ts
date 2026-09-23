@@ -32,4 +32,12 @@ describe("demo room image", () => {
       expect(data.byteLength).toBeGreaterThan(50_000);
     }
   });
+
+  it("ships a performance-practice hero image", async () => {
+    const data = await readFile(
+      path.join(process.cwd(), "public/spacebook-practice-hero.jpg"),
+    );
+    expect(data.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    expect(data.byteLength).toBeGreaterThan(50_000);
+  });
 });

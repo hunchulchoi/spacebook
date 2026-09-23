@@ -12,6 +12,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed.ts",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
+    "db:sync-practice-rooms": "tsx scripts/sync-practice-rooms.ts",
     "db:import-legacy": "tsx scripts/import-legacy-sample.ts",
     "assets:sync": "tsx scripts/sync-assets.ts"
   },

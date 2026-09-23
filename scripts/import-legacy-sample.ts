@@ -15,9 +15,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { parseLedgerCsv } from "../lib/migration-report";
+import { LEGACY_PRACTICE_ROOMS, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -26,64 +27,12 @@ if (!url) throw new Error("DATABASE_URL is not set");
 
 const client = postgres(url, { prepare: false });
 const db = drizzle(client, { schema });
-
-const photoBase =
-  (process.env.S3_PUBLIC_URL ?? "https://s3.devfor.link").replace(/\/+$/, "") +
-  "/" +
-  (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
-
-interface RoomMeta {
-  capacity: number;
-  sizeM2: number;
-  hourlyPrice: number;
-  photoUrl: string;
-  amenities: string[];
-}
-
-const ROOM_METAS: Record<string, RoomMeta> = {
-  "spacebook-seed-gangnam/A룸": {
-    capacity: 6,
-    sizeM2: 22,
-    hourlyPrice: 15000,
-    photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
-    amenities: ["wifi", "projector", "whiteboard"],
-  },
-  "spacebook-seed-gangnam/B룸": {
-    capacity: 10,
-    sizeM2: 45,
-    hourlyPrice: 25000,
-    photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
-    amenities: ["wifi", "tv", "speaker", "coffee"],
-  },
-  "legacy-jamsil/A룸": {
-    capacity: 4,
-    sizeM2: 18,
-    hourlyPrice: 10000,
-    photoUrl: `${photoBase}/rooms/focus-room.jpg`,
-    amenities: ["wifi", "whiteboard", "coffee"],
-  },
-  "legacy-jamsil/B룸": {
-    capacity: 8,
-    sizeM2: 36,
-    hourlyPrice: 18000,
-    photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
-    amenities: ["wifi", "projector", "speaker"],
-  },
-  "legacy-hongdae/회의실1": {
-    capacity: 6,
-    sizeM2: 28,
-    hourlyPrice: 12000,
-    photoUrl: `${photoBase}/rooms/studio-room.jpg`,
-    amenities: ["wifi", "speaker", "coffee"],
-  },
-  "legacy-hongdae/회의실2": {
-    capacity: 8,
-    sizeM2: 38,
-    hourlyPrice: 20000,
-    photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
-    amenities: ["wifi", "projector", "whiteboard", "tv"],
-  },
-};
+const photoBase = publicPracticePhotoBase({
+  S3_PUBLIC_URL: process.env.S3_PUBLIC_URL,
+  MINIO_PUBLIC_URL: process.env.MINIO_PUBLIC_URL,
+  MINIO_BUCKET: process.env.MINIO_BUCKET,
+  S3_BUCKET: process.env.S3_BUCKET,
+});
 
 async function main() {
   const text = readFileSync(
@@ -100,41 +49,47 @@ async function main() {
 
   const branchId = async (name: string) => {
     if (!branchCache.has(name)) {
-      const [b] = await db
-        .insert(schema.branches)
-        .values({ name, address: "레거시 이관", phone: "02-000-0000" })
-        .onConflictDoNothing()
-        .returning();
-      if (b) branchCache.set(name, b.id);
-      else {
-        const [found] = await db
-          .select()
-          .from(schema.branches)
-          .where(eq(schema.branches.name, name));
-        branchCache.set(name, found.id);
+      const aliases = name === "spacebook-seed-gangnam" ? [name, "강남점"] : [name];
+      let [found] = await db
+        .select()
+        .from(schema.branches)
+        .where(inArray(schema.branches.name, aliases))
+        .orderBy(schema.branches.createdAt);
+      if (!found) {
+        [found] = await db
+          .insert(schema.branches)
+          .values({ name, address: "레거시 이관", phone: "02-000-0000" })
+          .returning();
       }
+      branchCache.set(name, found.id);
     }
     return branchCache.get(name)!;
   };
 
   const roomId = async (bId: string, bName: string, room: string) => {
     const key = `${bName}/${room}`;
-    const explicitMeta = ROOM_METAS[key];
+    const roomSpec = LEGACY_PRACTICE_ROOMS[key];
+    const explicitMeta = roomSpec ? practiceRoomValues(roomSpec, photoBase) : undefined;
     if (!roomCache.has(key)) {
       const [found] = await db
         .select()
         .from(schema.rooms)
-        .where(and(eq(schema.rooms.branchId, bId), eq(schema.rooms.name, room)));
+        .where(
+          and(
+            eq(schema.rooms.branchId, bId),
+            inArray(schema.rooms.name, roomSpec ? [room, roomSpec.name] : [room]),
+          ),
+        )
+        .orderBy(schema.rooms.createdAt);
       if (found) {
-        // Backfill only when metadata is missing to protect existing operator data
-        if (explicitMeta && (found.sizeM2 <= 0 || !found.photoUrl)) {
+        // Only sample/legacy-named records are converted. Preserve their IDs and bookings.
+        if (explicitMeta && (found.name === room || !found.photoUrl)) {
           await db
             .update(schema.rooms)
             .set({
-              sizeM2: found.sizeM2 > 0 ? found.sizeM2 : explicitMeta.sizeM2,
-              photoUrl: found.photoUrl ?? explicitMeta.photoUrl,
-              amenities: found.amenities.length > 0 ? found.amenities : explicitMeta.amenities,
-              capacity: found.capacity > 0 ? found.capacity : explicitMeta.capacity,
+              name: explicitMeta.name,
+              photoUrl: explicitMeta.photoUrl,
+              amenities: explicitMeta.amenities,
             })
             .where(eq(schema.rooms.id, found.id));
         }
@@ -144,15 +99,15 @@ async function main() {
           capacity: 4,
           sizeM2: 20,
           hourlyPrice: 10000,
-          photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
-          amenities: ["wifi"],
+          photoUrl: null,
+          amenities: [],
         };
         const [created] = await db
           .insert(schema.rooms)
           .values({
             branchId: bId,
-            name: room,
             ...initialMeta,
+            name: explicitMeta?.name ?? room,
           })
           .returning();
         roomCache.set(key, created.id);

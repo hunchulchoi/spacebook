@@ -10,6 +10,12 @@ import {
 process.loadEnvFile?.();
 
 export const ASSET_MAP = [
+  { key: "rooms/dance-practice.jpg", localFile: "public/rooms/dance-practice.jpg", contentType: "image/jpeg" },
+  { key: "rooms/acting-practice.jpg", localFile: "public/rooms/acting-practice.jpg", contentType: "image/jpeg" },
+  { key: "rooms/musical-practice.jpg", localFile: "public/rooms/musical-practice.jpg", contentType: "image/jpeg" },
+  { key: "rooms/vocal-practice.jpg", localFile: "public/rooms/vocal-practice.jpg", contentType: "image/jpeg" },
+  { key: "rooms/instrument-practice.jpg", localFile: "public/rooms/instrument-practice.jpg", contentType: "image/jpeg" },
+  { key: "hero/spacebook-practice-hero.jpg", localFile: "public/spacebook-practice-hero.jpg", contentType: "image/jpeg" },
   { key: "rooms/meeting-room-a.jpg", localFile: "public/rooms/meeting-room-a.jpg", contentType: "image/jpeg" },
   { key: "rooms/seminar-room-b.jpg", localFile: "public/rooms/seminar-room-b.jpg", contentType: "image/jpeg" },
   { key: "rooms/studio-room.jpg", localFile: "public/rooms/studio-room.jpg", contentType: "image/jpeg" },
@@ -20,7 +26,13 @@ export const ASSET_MAP = [
   { key: "rooms/spacebook-demo-room.png", localFile: "public/spacebook-demo-room.png", contentType: "image/png" },
 ];
 
-export async function syncAssetsToStorage() {
+export function selectAssets(practiceOnly = false) {
+  return practiceOnly
+    ? ASSET_MAP.filter((item) => item.key.includes("practice"))
+    : ASSET_MAP;
+}
+
+export async function syncAssetsToStorage(practiceOnly = false) {
   const config = storageConfigFromEnv({
     ...process.env,
     S3_PUBLIC_URL: process.env.S3_PUBLIC_URL ?? process.env.MINIO_PUBLIC_URL ?? "https://s3.devfor.link",
@@ -28,7 +40,7 @@ export async function syncAssetsToStorage() {
   const client = createStorageClient(config);
 
   const results = [];
-  for (const item of ASSET_MAP) {
+  for (const item of selectAssets(practiceOnly)) {
     const fullPath = path.join(process.cwd(), item.localFile);
     const data = await fs.readFile(fullPath);
     const res = await uploadObject(client, config, item.key, data, item.contentType);
@@ -43,7 +55,7 @@ export async function syncAssetsToStorage() {
 }
 
 if (process.argv[1]?.endsWith("sync-assets.ts")) {
-  syncAssetsToStorage()
+  syncAssetsToStorage(process.argv.includes("--practice-only"))
     .then((results) => {
       console.log(`[assets:sync] Successfully synced ${results.length} assets.`);
     })

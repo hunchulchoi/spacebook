@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Spacebook — 공간대여 예약",
-  description: "시간 단위 공간대여 예약 플랫폼",
+  title: "Spacebook — 연습 공간 예약",
+  description: "댄스·연기·뮤지컬·보컬·악기 연습실 시간 단위 예약",
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     shortcut: "/icon.svg",

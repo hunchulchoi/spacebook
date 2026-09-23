@@ -145,8 +145,8 @@ export function LandingPage() {
                 필요한 시간만, 빈 슬롯에서 바로 예약하세요.
               </p>
               <p className="mt-3 max-w-[36ch] text-[15px] leading-relaxed text-muted">
-                회의실·스튜디오를 시간 단위로 잡고, 도어락 PIN으로 입실하는 공간대여
-                예약입니다.
+                댄스·연기·뮤지컬·보컬·악기 연습실을 시간 단위로 예약하고,
+                도어락 PIN으로 입실하세요.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link href="/book" className={`group ${CTA}`}>
@@ -171,14 +171,14 @@ export function LandingPage() {
               <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[2rem] bg-ink sm:aspect-[5/4] lg:aspect-[4/5]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/spacebook-hero.jpg"
-                  alt="밝고 정돈된 Spacebook 회의·스튜디오 공간 전경"
+                  src="/spacebook-practice-hero.jpg"
+                  alt="거울, 연습용 피아노와 마이크가 있는 공연 연습실 전경"
                   className="h-full w-full object-cover opacity-90"
                   fetchPriority="high"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink/50 via-transparent to-ink/10" />
                 <p className="absolute bottom-6 left-6 right-6 break-keep text-[14px] font-medium leading-snug text-surface/95 sm:text-[15px]">
-                  합정·성수 스튜디오부터 미팅룸까지 — 사진 보고 바로 잡기
+                  시연 이미지 · 춤과 노래, 무대 연습을 위한 공간
                 </p>
               </div>
             </div>

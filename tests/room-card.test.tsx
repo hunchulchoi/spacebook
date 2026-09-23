@@ -81,6 +81,13 @@ describe("RoomCard", () => {
   it("photo has descriptive Korean alt text", () => {
     expect(html).toContain('alt="A룸 공간 사진"');
   });
+
+  it("labels generated practice photos as example images", () => {
+    const h = renderToStaticMarkup(createElement(RoomCard, {
+      room: { ...room, photoUrl: "/rooms/dance-practice.jpg" },
+    }));
+    expect(h).toContain("시연 이미지");
+  });
 });
 
 describe("RoomCard client fallback behavior", () => {
@@ -89,14 +96,14 @@ describe("RoomCard client fallback behavior", () => {
     cleanup();
   });
 
-  it("primary fallback: broken image switches to /spacebook-demo-room.png", async () => {
+  it("primary fallback: broken image switches to the practice-room hero", async () => {
     const { render, screen, fireEvent } = await import("@testing-library/react");
     render(createElement(RoomCard, { room }));
     const img = screen.getByRole("img", { name: "A룸 공간 사진" });
     expect(img.getAttribute("src")).toBe("http://s3.devfor.link/spacebook/rooms/a.jpg");
 
     fireEvent.error(img);
-    expect(img.getAttribute("src")).toBe("/spacebook-demo-room.png");
+    expect(img.getAttribute("src")).toBe("/spacebook-practice-hero.jpg");
   });
 
   it("secondary fallback: demo image failure gracefully transitions to text placeholder", async () => {
@@ -106,7 +113,7 @@ describe("RoomCard client fallback behavior", () => {
 
     // 1st error -> demo image
     fireEvent.error(img);
-    expect(img.getAttribute("src")).toBe("/spacebook-demo-room.png");
+    expect(img.getAttribute("src")).toBe("/spacebook-practice-hero.jpg");
 
     // 2nd error -> text placeholder
     fireEvent.error(img);
@@ -115,7 +122,7 @@ describe("RoomCard client fallback behavior", () => {
   });
 
   it("syncs imgSrc when room.photoUrl prop changes", async () => {
-    const { render, screen, rerender } = await import("@testing-library/react");
+    const { render, screen } = await import("@testing-library/react");
     const { rerender: re } = render(createElement(RoomCard, { room }));
     const img = screen.getByRole("img", { name: "A룸 공간 사진" });
     expect(img.getAttribute("src")).toBe("http://s3.devfor.link/spacebook/rooms/a.jpg");

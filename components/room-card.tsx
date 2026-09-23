@@ -72,8 +72,8 @@ export function RoomCard({ room }: { room: RoomCardData }) {
             loading="lazy"
             decoding="async"
             onError={() => {
-              if (imgSrc !== "/spacebook-demo-room.png") {
-                setImgSrc("/spacebook-demo-room.png");
+              if (imgSrc !== "/spacebook-practice-hero.jpg") {
+                setImgSrc("/spacebook-practice-hero.jpg");
               } else {
                 setImgSrc(null);
               }
@@ -93,6 +93,11 @@ export function RoomCard({ room }: { room: RoomCardData }) {
         >
           {badge.label}
         </span>
+        {room.photoUrl && /\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(room.photoUrl) && (
+          <span className="absolute bottom-3 left-3 rounded-chip bg-ink/75 px-2 py-1 text-[11px] text-surface">
+            시연 이미지
+          </span>
+        )}
       </div>
       <div className="p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">

@@ -1,7 +1,8 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
+import { PRACTICE_ROOMS, practiceRoomValues, publicPracticePhotoBase } from "../lib/practice-rooms";
 
 process.loadEnvFile?.();
 
@@ -18,7 +19,8 @@ async function main() {
   let [branch] = await db
     .select()
     .from(schema.branches)
-    .where(eq(schema.branches.name, BRANCH_NAME));
+    .where(inArray(schema.branches.name, [BRANCH_NAME, "spacebook-seed-gangnam"]))
+    .orderBy(schema.branches.createdAt);
 
   if (!branch) {
     [branch] = await db
@@ -39,56 +41,41 @@ async function main() {
     .from(schema.rooms)
     .where(eq(schema.rooms.branchId, branch.id));
 
-  const photoBase =
-    (process.env.S3_PUBLIC_URL ?? "https://s3.devfor.link").replace(/\/+$/, "") +
-    "/" +
-    (process.env.MINIO_BUCKET ?? process.env.S3_BUCKET ?? "spacebook");
-  interface RoomSpec {
-    capacity: number;
-    sizeM2: number;
-    hourlyPrice: number;
-    photoUrl: string;
-    amenities: string[];
-  }
-  const roomSpecs: Record<"A룸" | "B룸", RoomSpec> = {
-    A룸: {
-      capacity: 6,
-      sizeM2: 22,
-      hourlyPrice: 15000,
-      photoUrl: `${photoBase}/rooms/meeting-room-a.jpg`,
-      amenities: ["wifi", "projector", "whiteboard"],
-    },
-    B룸: {
-      capacity: 10,
-      sizeM2: 45,
-      hourlyPrice: 25000,
-      photoUrl: `${photoBase}/rooms/seminar-room-b.jpg`,
-      amenities: ["wifi", "tv", "speaker", "coffee"],
-    },
-  };
-
-  let roomA = existingRooms.find((r) => r.name === "A룸");
-  let roomB = existingRooms.find((r) => r.name === "B룸");
-
-  for (const name of ["A룸", "B룸"] as const) {
-    const spec = roomSpecs[name];
-    const found = name === "A룸" ? roomA : roomB;
+  const seededRooms = new Map<string, typeof schema.rooms.$inferSelect>();
+  const photoBase = publicPracticePhotoBase({
+    S3_PUBLIC_URL: process.env.S3_PUBLIC_URL,
+    MINIO_PUBLIC_URL: process.env.MINIO_PUBLIC_URL,
+    MINIO_BUCKET: process.env.MINIO_BUCKET,
+    S3_BUCKET: process.env.S3_BUCKET,
+  });
+  for (const room of PRACTICE_ROOMS) {
+    const spec = practiceRoomValues(room, photoBase);
+    const found = existingRooms.find(
+      (r) => r.name === room.name || ("legacyName" in room && r.name === room.legacyName),
+    );
     if (!found) {
       const [created] = await db
         .insert(schema.rooms)
-        .values({ branchId: branch.id, name, ...spec })
+        .values({ branchId: branch.id, ...spec })
         .returning();
-      if (name === "A룸") roomA = created;
-      else roomB = created;
+      seededRooms.set(room.discipline, created);
       console.log("room created:", created.id);
     } else {
       await db
         .update(schema.rooms)
-        .set(spec)
+        .set({ name: spec.name, photoUrl: spec.photoUrl, amenities: spec.amenities })
         .where(eq(schema.rooms.id, found.id));
+      seededRooms.set(room.discipline, {
+        ...found,
+        name: spec.name,
+        photoUrl: spec.photoUrl,
+        amenities: spec.amenities,
+      });
       console.log("room specs synced:", found.id);
     }
   }
+  const roomA = seededRooms.get("dance");
+  const roomB = seededRooms.get("acting");
   if (!roomA || !roomB) throw new Error("room seed failed");
 
   let [customer] = await db
@@ -116,12 +103,12 @@ async function main() {
 
   const wanted = [
     // today — visible on the grid's default day=0 view
-    { roomId: roomA.id, start: kstAt(0, 10), end: kstAt(0, 12), partySize: 4, totalPrice: 30000 },
-    { roomId: roomB.id, start: kstAt(0, 15), end: kstAt(0, 17), partySize: 6, totalPrice: 50000 },
+    { roomId: roomA.id, start: kstAt(0, 10), end: kstAt(0, 12), partySize: 4, totalPrice: roomA.hourlyPrice * 2 },
+    { roomId: roomB.id, start: kstAt(0, 15), end: kstAt(0, 17), partySize: 6, totalPrice: roomB.hourlyPrice * 2 },
     // tomorrow
-    { roomId: roomA.id, start: kstAt(1, 10), end: kstAt(1, 12), partySize: 4, totalPrice: 30000 },
-    { roomId: roomA.id, start: kstAt(1, 14), end: kstAt(1, 16), partySize: 2, totalPrice: 30000 },
-    { roomId: roomB.id, start: kstAt(1, 11), end: kstAt(1, 13), partySize: 8, totalPrice: 50000 },
+    { roomId: roomA.id, start: kstAt(1, 10), end: kstAt(1, 12), partySize: 4, totalPrice: roomA.hourlyPrice * 2 },
+    { roomId: roomA.id, start: kstAt(1, 14), end: kstAt(1, 16), partySize: 2, totalPrice: roomA.hourlyPrice * 2 },
+    { roomId: roomB.id, start: kstAt(1, 11), end: kstAt(1, 13), partySize: 8, totalPrice: roomB.hourlyPrice * 2 },
   ];
 
   for (const w of wanted) {
