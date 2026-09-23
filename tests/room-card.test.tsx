@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RoomCard, type RoomCardData } from "@/components/room-card";
-import { availabilityOf } from "@/app/(customer)/book/page";
+import { availabilityOf } from "@/lib/availability";
 
 const room: RoomCardData = {
   id: "r1",

@@ -3,8 +3,6 @@ import { redirect } from "next/navigation";
 import { createDb, schema } from "@/db";
 import { assignBranchSlugs } from "@/lib/branches";
 
-export { availabilityOf } from "@/lib/availability";
-
 export const dynamic = "force-dynamic";
 
 export default async function BookPage({
