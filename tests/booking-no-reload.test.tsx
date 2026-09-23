@@ -413,7 +413,7 @@ describe("SPACEBOOK-26 no-reload slot selection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /새로고침/ }));
     await waitFor(() =>
-      expect(screen.getByText(/다른 예약|다시 확인/)).toBeTruthy(),
+      expect(screen.getByText(/방금 다른 예약|다시 확인/)).toBeTruthy(),
     );
     expect(
       screen.getByRole("link", { name: "다음" }).getAttribute("aria-disabled"),

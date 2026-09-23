@@ -222,15 +222,34 @@ export function BookingStep({
     [openHour, closeHour, dayStart, bookedIntervals, effDayIdx, now],
   );
 
-  const packageBlocked = useMemo(() => {
-    const out = {} as Record<PackageKey, boolean>;
+  const packageStatus = useMemo(() => {
+    const out = {} as Record<
+      PackageKey,
+      { blocked: boolean; reason: string | null }
+    >;
     for (const key of Object.keys(PACKAGES) as PackageKey[]) {
       const iv = packageInterval(key, dayStart);
-      out[key] =
-        iv.start.getTime() < now || !isAvailable(iv, bookedIntervals);
+      const past = iv.start.getTime() < now;
+      const taken = !isAvailable(iv, bookedIntervals);
+      out[key] = {
+        blocked: past || taken,
+        reason: past
+          ? `시작 시간(${fmtHM(iv.start)})이 지났습니다`
+          : taken
+            ? "해당 시간대에 다른 예약이 있습니다"
+            : null,
+      };
     }
     return out;
   }, [dayStart, bookedIntervals, now]);
+
+  const packageBlocked = useMemo(() => {
+    const out = {} as Record<PackageKey, boolean>;
+    for (const key of Object.keys(packageStatus) as PackageKey[]) {
+      out[key] = packageStatus[key].blocked;
+    }
+    return out;
+  }, [packageStatus]);
 
   const selection: Interval | null = useMemo(() => {
     if (mode === "hourly") {
@@ -570,35 +589,53 @@ export function BookingStep({
       </div>
 
       {/* mode toggle: hourly / packages */}
-      <div role="group" aria-label="예약 방식" className="flex gap-2">
-        {(Object.keys(MODE_LABEL) as Mode[]).map((m) => {
-          const blocked = m !== "hourly" && packageBlocked[m];
-          return (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={mode === m}
-              disabled={blocked}
-              onClick={() => {
-                navIntent.current = "push";
-                setCommitSeq((s) => s + 1);
-                setMode(m);
-                setPicked([]);
-                setNote(null);
-                setTooShort(false);
-              }}
-              className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
-                blocked
-                  ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink"
-                  : mode === m
-                    ? "border-accent bg-accent-soft text-accent"
-                    : "border-border bg-surface text-muted"
-              }`}
-            >
-              {MODE_LABEL[m]}
-            </button>
-          );
-        })}
+      <div className="space-y-2">
+        <div role="group" aria-label="예약 방식" className="flex gap-2">
+          {(Object.keys(MODE_LABEL) as Mode[]).map((m) => {
+            const blocked = m !== "hourly" && packageBlocked[m];
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                disabled={blocked}
+                onClick={() => {
+                  navIntent.current = "push";
+                  setCommitSeq((s) => s + 1);
+                  setMode(m);
+                  setPicked([]);
+                  setNote(null);
+                  setTooShort(false);
+                }}
+                className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                  blocked
+                    ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink"
+                    : mode === m
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border bg-surface text-muted"
+                }`}
+              >
+                {MODE_LABEL[m]}
+              </button>
+            );
+          })}
+        </div>
+        {/* why a package mode is disabled — picked for the selected day */}
+        {(Object.keys(PKG_LABEL) as PackageKey[]).some(
+          (k) => packageBlocked[k],
+        ) && (
+          <ul className="space-y-1" aria-label="패키지 선택 불가 안내">
+            {(Object.keys(PKG_LABEL) as PackageKey[])
+              .filter((k) => packageBlocked[k])
+              .map((k) => (
+                <li key={k} className="break-keep text-[12px] text-muted">
+                  <span className="font-medium text-ink">{MODE_LABEL[k]}</span>
+                  {" — "}
+                  {packageStatus[k].reason} 다른 날짜를 선택해 보세요.
+                </li>
+              ))}
+          </ul>
+        )}
       </div>
 
       {/* booking horizon — today through the full range, scrollable */}
@@ -754,7 +791,7 @@ export function BookingStep({
           </p>
           <p className="mt-1 text-[12px] text-muted">
             {packageBlocked[mode]
-              ? "해당 시간대에 예약이 있어 선택할 수 없습니다"
+              ? `${packageStatus[mode as PackageKey].reason} 다른 날짜를 선택해 보세요.`
               : `${PACKAGES[mode].daySpan === 0 ? "당일" : "익일"} 고정 시간 패키지 · ${PKG_HOURS[mode as PackageKey]}`}
           </p>
         </section>
