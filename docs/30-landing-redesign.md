@@ -27,22 +27,23 @@
 
 ### 3. 라우팅
 
-- `app/page.tsx`: redirect 제거 → `<LandingPage />`
+- 랜딩 페이지는 유지하되 `/`에서는 임시로 노출하지 않고 `/book`으로 리다이렉트
 - `/book` 예약 플로우는 그대로
+- 재노출할 때 `app/page.tsx`에서 `LandingPage` 렌더링을 복구
 
 ## 테스트
 
 - `tests/landing-page.test.tsx`: 섹션 정렬 및 단계 열 일관성 포함
 - `tests/book-entry.test.tsx`
 - `tests/room-card.test.tsx` (hover/alt 추가)
-- `tests/shell.test.tsx`: `/` → LandingPage 렌더 회귀
+- `tests/shell.test.tsx`: `/` → `/book` 임시 리다이렉트 회귀
 
 ### 검수 반영 (Codex)
 
 - reveal: JS 없을 때 CTA 숨김 방지 — `.reveal-enabled` opt-in 후에만 fade
 - PIN 카피: “알림 도착” → “확정 화면에서 확인” (실구현과 일치)
 - `prefers-reduced-motion` 시 `scroll-behavior: auto`
-- `shell.test`: `/` → LandingPage 렌더 회귀 테스트 복구
+- `shell.test`: `/` → `/book` 임시 리다이렉트 테스트
 
 ## 산출물
 

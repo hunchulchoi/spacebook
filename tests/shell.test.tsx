@@ -151,12 +151,14 @@ describe("activeHref", () => {
 });
 
 describe("routes", () => {
-  it("/ renders LandingPage (no redirect)", async () => {
+  it("/ redirects to /book while the marketing landing is hidden", async () => {
     const { default: Home } = await import("@/app/page");
-    const html = renderToStaticMarkup(createElement(Home));
-    expect(html).toMatch(/<h1[^>]*>[\s\S]*Spacebook[\s\S]*<\/h1>/);
-    expect(html).toContain('href="/book"');
-    expect(html).not.toMatch(/NEXT_REDIRECT/);
+    expect(() => Home()).toThrowError(/NEXT_REDIRECT/);
+    try {
+      Home();
+    } catch (e) {
+      expect((e as { digest?: string }).digest).toContain("/book");
+    }
   });
 
   it("/admin redirects to /admin/grid", async () => {
