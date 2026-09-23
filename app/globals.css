@@ -199,6 +199,7 @@ body {
   .landing-orb {
     animation: none !important;
   }
+
 }
 
 @keyframes landing-float {
@@ -217,6 +218,43 @@ body {
 
 .landing-orb-b {
   animation: landing-float 9s ease-in-out infinite reverse;
+}
+
+@keyframes offcanvas-panel-enter {
+  from {
+    opacity: 0.9;
+    transform: translateX(100%);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes offcanvas-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.offcanvas-panel-enter {
+  animation: offcanvas-panel-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.offcanvas-backdrop-enter {
+  animation: offcanvas-backdrop-enter 260ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offcanvas-panel-enter,
+  .offcanvas-backdrop-enter {
+    animation: none;
+  }
 }
 
 :root[data-theme="dark"] .landing-noise {

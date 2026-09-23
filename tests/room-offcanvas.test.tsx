@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { RoomOffcanvas, type RoomDetailData } from "@/components/room-offcanvas";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 const MOCK_ROOM: RoomDetailData = {
@@ -52,6 +54,56 @@ describe("RoomOffcanvas", () => {
     expect(screen.getByText(/36㎡/)).toBeDefined();
     expect(screen.getByText("전면 거울")).toBeDefined();
     expect(screen.getByText("댄스 플로어")).toBeDefined();
+  });
+
+  it("animates the drawer entering from the right and fades in its backdrop", () => {
+    render(
+      <RoomOffcanvas
+        isOpen={true}
+        room={MOCK_ROOM}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("room-offcanvas").className).toContain(
+      "offcanvas-panel-enter",
+    );
+    expect(screen.getByTestId("offcanvas-backdrop").className).toContain(
+      "offcanvas-backdrop-enter",
+    );
+  });
+
+  it("clears the delayed focus move when the drawer closes before it fires", () => {
+    vi.useFakeTimers();
+    const props = { room: MOCK_ROOM, onClose: vi.fn() };
+    const { rerender } = render(<RoomOffcanvas isOpen {...props} />);
+
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    rerender(<RoomOffcanvas isOpen={false} {...props} />);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the reduced-motion override after the entrance animation rules", () => {
+    const css = readFileSync("app/globals.css", "utf8");
+    const animationRule = css.indexOf(
+      ".offcanvas-panel-enter {\n  animation: offcanvas-panel-enter",
+    );
+    const reducedMotionRule = css.lastIndexOf(
+      "@media (prefers-reduced-motion: reduce)",
+    );
+
+    expect(animationRule).toBeGreaterThanOrEqual(0);
+    expect(reducedMotionRule).toBeGreaterThan(animationRule);
+    expect(css.slice(reducedMotionRule)).toMatch(
+      /\.offcanvas-panel-enter,[\s\S]*?\.offcanvas-backdrop-enter\s*\{\s*animation: none;/,
+    );
+    expect(css).toMatch(
+      /@keyframes offcanvas-panel-enter\s*\{[\s\S]*?from\s*\{[^}]*transform: translateX\(100%\);[\s\S]*?to\s*\{[^}]*transform: translateX\(0\);/,
+    );
+    expect(css).toMatch(
+      /@keyframes offcanvas-backdrop-enter\s*\{[\s\S]*?from\s*\{[^}]*opacity: 0;[\s\S]*?to\s*\{[^}]*opacity: 1;/,
+    );
   });
 
   it("calls onClose when the close button is clicked", () => {
@@ -141,26 +193,38 @@ describe("RoomOffcanvas", () => {
     expect(handleRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("traps focus inside the drawer on Tab key press", () => {
+  it("wraps focus between the first and last drawer controls", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.parentElement;
+      },
+    );
     render(
       <RoomOffcanvas
         isOpen={true}
         room={MOCK_ROOM}
         onClose={vi.fn()}
+        availability={{ dayStartsUtcMs: [Date.now(), Date.now() + 86400000], bookings: [] }}
       />,
     );
 
-    // The offcanvas dialog element should be present
     const dialog = screen.getByTestId("room-offcanvas");
-    expect(dialog).toBeDefined();
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => element.offsetParent !== null);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    expect(last).toBeDefined();
+    expect(focusable.length).toBeGreaterThan(1);
 
-    // Simulate Tab keydown on window — it should NOT propagate freely
-    // We verify the Tab handler is wired by checking no error is thrown
-    // and that the dialog remains mounted (no ESC-close side-effect)
-    const closeHandler = vi.fn();
-    // firing Tab should not call onClose (only Escape does)
+    first.focus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    last?.focus();
     fireEvent.keyDown(window, { key: "Tab" });
-    expect(closeHandler).not.toHaveBeenCalled();
-    expect(screen.getByTestId("room-offcanvas")).toBeDefined();
+    expect(document.activeElement).toBe(first);
   });
 });

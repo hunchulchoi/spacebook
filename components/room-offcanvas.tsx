@@ -67,7 +67,7 @@ export function RoomOffcanvas({
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     // Move focus to close button upon opening for keyboard navigation accessibility
-    setTimeout(() => {
+    const focusTimeout = window.setTimeout(() => {
       closeButtonRef.current?.focus();
     }, 50);
 
@@ -111,6 +111,7 @@ export function RoomOffcanvas({
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      window.clearTimeout(focusTimeout);
       document.body.style.overflow = originalOverflow;
       window.removeEventListener("keydown", handleKeyDown);
       previousFocusRef.current?.focus?.();
@@ -135,7 +136,7 @@ export function RoomOffcanvas({
         data-testid="offcanvas-backdrop"
         onClick={onClose}
         aria-hidden="true"
-        className="fixed inset-0 bg-scrim/50 backdrop-blur-xs transition-opacity duration-300"
+        className="offcanvas-backdrop-enter fixed inset-0 bg-scrim/50 backdrop-blur-xs"
       />
 
       {/* Slide-over Offcanvas Container */}
@@ -145,7 +146,7 @@ export function RoomOffcanvas({
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="flex w-screen max-w-[560px] md:max-w-[640px] lg:max-w-[720px] flex-col bg-surface shadow-2xl transition-transform duration-300 ease-out"
+          className="offcanvas-panel-enter flex w-screen max-w-[560px] flex-col bg-surface shadow-2xl md:max-w-[640px] lg:max-w-[720px]"
         >
           {/* Header */}
           <div className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/95 px-5 py-3.5 backdrop-blur-md">
