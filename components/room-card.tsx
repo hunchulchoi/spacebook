@@ -44,7 +44,13 @@ const AMENITY_LABEL: Record<string, string> = {
   coffee: "커피머신",
 };
 
-export function RoomCard({ room }: { room: RoomCardData }) {
+export function RoomCard({
+  room,
+  onSelect,
+}: {
+  room: RoomCardData;
+  onSelect?: (room: RoomCardData) => void;
+}) {
   const badge = BADGE[room.availability];
   const [imgSrc, setImgSrc] = useState<string | null>(room.photoUrl);
 
@@ -57,11 +63,9 @@ export function RoomCard({ room }: { room: RoomCardData }) {
     `${room.sizeM2}㎡`,
     ...room.amenities.map((a) => AMENITY_LABEL[a] ?? a),
   ];
-  return (
-    <Link
-      href={`/book/${room.id}`}
-      className="group block rounded-card border border-border bg-surface shadow-card transition-all duration-500 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.01] hover:border-accent hover:shadow-modal active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-    >
+
+  const cardInner = (
+    <>
       <div className="relative overflow-hidden rounded-t-card">
         {imgSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -93,11 +97,13 @@ export function RoomCard({ room }: { room: RoomCardData }) {
         >
           {badge.label}
         </span>
-        {imgSrc && (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(imgSrc) || imgSrc === "/spacebook-practice-hero.jpg") && (
-          <span className="absolute bottom-3 left-3 rounded-chip bg-ink/75 px-2 py-1 text-[11px] text-surface">
-            시연 이미지
-          </span>
-        )}
+        {imgSrc &&
+          (/\/rooms\/[a-z-]+-practice\.jpg(?:\?|$)/.test(imgSrc) ||
+            imgSrc === "/spacebook-practice-hero.jpg") && (
+            <span className="absolute bottom-3 left-3 rounded-chip bg-ink/75 px-2 py-1 text-[11px] text-surface">
+              시연 이미지
+            </span>
+          )}
       </div>
       <div className="p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -124,6 +130,27 @@ export function RoomCard({ room }: { room: RoomCardData }) {
           ))}
         </ul>
       </div>
+    </>
+  );
+
+  const sharedCls =
+    "group block w-full text-left rounded-card border border-border bg-surface shadow-card transition-all duration-500 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.01] hover:border-accent hover:shadow-modal active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+
+  if (onSelect) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(room)}
+        className={sharedCls}
+      >
+        {cardInner}
+      </button>
+    );
+  }
+
+  return (
+    <Link href={`/book/${room.id}`} className={sharedCls}>
+      {cardInner}
     </Link>
   );
 }

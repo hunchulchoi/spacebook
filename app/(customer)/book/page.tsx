@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { asc, eq, and, lte, gt, ne, inArray } from "drizzle-orm";
 import { createDb, schema } from "@/db";
-import { RoomCard, type RoomAvailability } from "@/components/room-card";
+import { type RoomAvailability } from "@/components/room-card";
+import { BookRoomCatalog } from "@/components/book-room-catalog";
 import { BookEntryHeader } from "@/components/book-entry-header";
 import { KakaoBranchMap, type BranchMapItem } from "@/components/kakao-branch-map";
 import { formatBranchKoreanName } from "@/lib/branches";
@@ -20,7 +21,7 @@ export function availabilityOf(
 export default async function BookPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; room?: string }>;
 }) {
   const db = createDb();
   const branches = await db
@@ -36,7 +37,7 @@ export default async function BookPage({
     roomCounts.set(r.branchId, (roomCounts.get(r.branchId) ?? 0) + 1);
   }
 
-  const { branch: branchParam } = await searchParams;
+  const { branch: branchParam, room: roomParam } = await searchParams;
   const branch =
     branches.find((b) => b.id === branchParam) ?? branches[0];
   const showBranchChips = branches.length > 1;
@@ -127,34 +128,34 @@ export default async function BookPage({
         </div>
       )}
 
-      {rooms.length === 0 && (
+      {rooms.length === 0 ? (
         <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
           {branch
             ? "이 지점에 등록된 룸이 없습니다."
             : "등록된 지점이 없습니다."}
         </p>
+      ) : (
+        <BookRoomCatalog
+          branchName={branchKoreanName}
+          initialSelectedRoomId={roomParam}
+          rooms={rooms.map((r) => ({
+            id: r.id,
+            name: r.name,
+            capacity: r.capacity,
+            sizeM2: r.sizeM2,
+            hourlyPrice: r.hourlyPrice,
+            extraPersonFeeHourly: r.extraPersonFeeHourly,
+            openHour: branch?.openHour ?? 9,
+            closeHour: branch?.closeHour ?? 22,
+            photoUrl: r.photoUrl,
+            amenities: r.amenities,
+            bufferMinutes: r.bufferMinutes,
+            availability: availabilityOf(
+              activeBookings.filter((b) => b.roomId === r.id),
+            ),
+          }))}
+        />
       )}
-
-      <ul role="list" aria-label="룸 목록" className="space-y-4">
-        {rooms.map((r) => (
-          <li key={r.id}>
-            <RoomCard
-              room={{
-                id: r.id,
-                name: r.name,
-                capacity: r.capacity,
-                sizeM2: r.sizeM2,
-                hourlyPrice: r.hourlyPrice,
-                photoUrl: r.photoUrl,
-                amenities: r.amenities,
-                availability: availabilityOf(
-                  activeBookings.filter((b) => b.roomId === r.id),
-                ),
-              }}
-            />
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

@@ -9,8 +9,8 @@ export default function CustomerLayout({
 }) {
   return (
     <>
-      <AppNav items={CUSTOMER_NAV} maxWidth={640} />
-      <main className="mx-auto w-full max-w-[640px] px-4 pb-20 pt-6 sm:pb-6">
+      <AppNav items={CUSTOMER_NAV} maxWidth={1280} />
+      <main className="mx-auto w-full max-w-[1280px] px-4 pb-20 pt-6 sm:px-6 sm:pb-8 lg:px-8">
         {children}
       </main>
       <ToastHost />

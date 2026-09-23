@@ -85,6 +85,7 @@ export function KakaoBranchMap({
   className = "",
 }: KakaoBranchMapProps) {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [isFullView, setIsFullView] = useState(false);
   const [sdkLoaded, setSdkLoaded] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<KakaoMapInstance | null>(null);
@@ -175,7 +176,7 @@ export function KakaoBranchMap({
     };
   }, [kakaoJsKey]);
 
-  // Handle map resizing and centering when expanding
+  // Handle map resizing and centering when expanding or full-view toggled
   useEffect(() => {
     if (!isExpanded || !mapInstanceRef.current) return;
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
@@ -188,7 +189,7 @@ export function KakaoBranchMap({
 
     mapInstanceRef.current.relayout();
     mapInstanceRef.current.setCenter(center);
-  }, [isExpanded, activeBranch]);
+  }, [isExpanded, isFullView, activeBranch]);
 
   // Initialize or update Kakao Map when SDK is ready and expanded
   useEffect(() => {
@@ -291,29 +292,69 @@ export function KakaoBranchMap({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsExpanded(!isExpanded)}
-          aria-expanded={isExpanded}
-          aria-controls={`map-body-${containerId}`}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          <span>{isExpanded ? "지도 접기" : "지도 펼치기"}</span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            className={`h-3.5 w-3.5 transition-transform duration-200 ${
-              isExpanded ? "rotate-180" : ""
+        <div className="flex items-center gap-2">
+          {/* Full-view expansion toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!isExpanded) setIsExpanded(true);
+              setIsFullView(!isFullView);
+            }}
+            aria-pressed={isFullView}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              isFullView
+                ? "border-accent bg-accent-soft text-accent font-semibold"
+                : "border-border bg-canvas text-muted hover:border-accent hover:text-accent"
             }`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
           >
-            <path d="M5 7.5l5 5 5-5" />
-          </svg>
-        </button>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {isFullView ? (
+                <>
+                  <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+                </>
+              ) : (
+                <>
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                </>
+              )}
+            </svg>
+            <span>{isFullView ? "축소" : "전체보기"}</span>
+          </button>
+
+          {/* Collapse/Expand toggle */}
+          <button
+            type="button"
+            onClick={() => setIsExpanded(!isExpanded)}
+            aria-expanded={isExpanded}
+            aria-controls={`map-body-${containerId}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <span>{isExpanded ? "지도 접기" : "지도 펼치기"}</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                isExpanded ? "rotate-180" : ""
+              }`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 7.5l5 5 5-5" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Map body (always present in DOM to retain map instance, hidden when collapsed) */}
@@ -324,14 +365,22 @@ export function KakaoBranchMap({
         {/* Actual Kakao map element (rendered when SDK loads) */}
         <div
           ref={mapContainerRef}
-          className={`h-[280px] w-full sm:h-[340px] bg-canvas/40 ${
-            sdkLoaded ? "block" : "hidden"
-          }`}
+          className={`w-full bg-canvas/40 transition-[height] duration-300 ${
+            isFullView
+              ? "h-[440px] sm:h-[520px] lg:h-[600px]"
+              : "h-[300px] sm:h-[380px] lg:h-[440px]"
+          } ${sdkLoaded ? "block" : "hidden"}`}
         />
 
         {/* Interactive Fallback Map (visible when SDK is loading, unavailable, or in test env) */}
         {!sdkLoaded && (
-          <div className="relative h-[280px] w-full sm:h-[340px] overflow-hidden bg-gradient-to-br from-canvas via-surface to-accent-soft/20 p-4 sm:p-6">
+          <div
+            className={`relative w-full overflow-hidden bg-gradient-to-br from-canvas via-surface to-accent-soft/20 p-4 sm:p-6 transition-[height] duration-300 ${
+              isFullView
+                ? "h-[440px] sm:h-[520px] lg:h-[600px]"
+                : "h-[300px] sm:h-[380px] lg:h-[440px]"
+            }`}
+          >
             {/* Decorative Seoul Map grid lines */}
             <div
               aria-hidden="true"

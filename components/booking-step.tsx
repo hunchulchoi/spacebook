@@ -319,7 +319,9 @@ export function BookingStep({
     // history entry gets overwritten by every intermediate frame and the
     // final pointerup (state unchanged) never pushes a new one
     if (dragRef.current) return;
-    const p = new URLSearchParams();
+    const p = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : "",
+    );
     p.set("room", roomId);
     p.set("mode", mode);
     p.set("day", String(dayIdx));
