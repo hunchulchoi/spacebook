@@ -117,6 +117,29 @@ describe("practice-room catalog", () => {
     expect(isKnownDemoPhoto("강남점/A룸", null)).toBe(false);
   });
 
+  it("recognizes every newly seeded practice room on a second seed run", () => {
+    const rows = PRACTICE_ROOMS.map((room, index) => ({
+      id: `seed-${index}`,
+      name: room.name,
+      photoUrl: practiceRoomValues(room, "https://cdn.example/spacebook").photoUrl,
+    }));
+    for (const room of PRACTICE_ROOMS) {
+      expect(selectExistingPracticeRoom("강남점", rows, room)?.name).toBe(room.name);
+      expect(selectExistingPracticeRoom("spacebook-seed-gangnam", rows, room)?.name).toBe(room.name);
+    }
+    expect(() => selectExistingPracticeRoom("강남점", [
+      { id: "operator", name: "뮤지컬 연습실", photoUrl: "/rooms/operator.jpg" },
+    ], PRACTICE_ROOMS[2])).toThrow(/non-demo/);
+  });
+
+  it("normalizes legacy branch aliases when planning demo room updates", () => {
+    const updates = planPracticeRoomUpdates([
+      { id: "legacy", branchName: "spacebook-seed-gangnam", name: "A룸", photoUrl: "/rooms/room-a.jpg" },
+    ]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ id: "legacy", name: "댄스 연습실" });
+  });
+
   it("refuses to seed over a same-name operator room", () => {
     const room = PRACTICE_ROOMS[0];
     expect(() => selectExistingPracticeRoom("강남점", [

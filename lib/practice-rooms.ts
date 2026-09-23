@@ -132,7 +132,14 @@ export function isKnownDemoPhoto(key: string, photoUrl: string | null) {
       knownKey === `${koreanBranch}/${roomName}` ||
       (knownKey.startsWith(`${koreanBranch}/`) && room.name === roomName),
   );
-  if (!entry) return false;
+  if (!entry) {
+    const seededRoom = koreanBranch === "강남점"
+      ? PRACTICE_ROOMS.find((room) => room.name === roomName)
+      : undefined;
+    return seededRoom
+      ? photoUrl.endsWith(`/rooms/${seededRoom.photoFile.split("/").at(-1)}`)
+      : false;
+  }
   const [knownKey, room] = entry;
   const originalPhoto = ORIGINAL_DEMO_PHOTOS[knownKey];
   const newPhoto = room.photoFile.split("/").at(-1);
@@ -190,10 +197,11 @@ export function planPracticeRoomUpdates<T extends { id: string; branchName: stri
 
   for (const row of rows) {
     const sourceKey = `${row.branchName}/${row.name}`;
+    const koreanBranch = legacyPracticeBranchAliases(row.branchName).at(-1);
     const entry = Object.entries(EXISTING_DEMO_ROOMS).find(
       ([key, room]) =>
-        key === sourceKey ||
-        (key.startsWith(`${row.branchName}/`) && room.name === row.name),
+        key === `${koreanBranch}/${row.name}` ||
+        (key.startsWith(`${koreanBranch}/`) && room.name === row.name),
     );
     if (!entry) continue;
 
