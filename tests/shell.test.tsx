@@ -109,6 +109,17 @@ describe("activeHref", () => {
     expect(activeHref(CUSTOMER_NAV, "/book")).toBe("/book");
   });
 
+  it("marks 예약하기 active on /branch/* paths", () => {
+    expect(activeHref(CUSTOMER_NAV, "/branch/강남")).toBe("/book");
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, {
+        items: CUSTOMER_NAV,
+        activePath: "/branch/강남",
+      }),
+    );
+    expect(currentHrefs(html)).toEqual(["/book", "/book"]);
+  });
+
   it("returns null when nothing matches or path empty", () => {
     expect(activeHref(CUSTOMER_NAV, "/nope")).toBeNull();
     expect(activeHref(CUSTOMER_NAV, "")).toBeNull();

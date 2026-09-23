@@ -1,10 +1,12 @@
 export interface NavItem {
   href: string;
   label: string;
+  /** additional path prefixes that should mark this item active */
+  match?: string[];
 }
 
 export const CUSTOMER_NAV: NavItem[] = [
-  { href: "/book", label: "예약하기" },
+  { href: "/book", label: "예약하기", match: ["/book", "/branch"] },
   { href: "/book/lookup", label: "예약 조회" },
 ];
 

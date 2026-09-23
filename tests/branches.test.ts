@@ -3,6 +3,8 @@ import {
   formatBranchKoreanName,
   getBranchCoordinates,
   isValidCoordinate,
+  branchSlug,
+  findBranchBySlug,
   DEFAULT_BRANCH_LOCATIONS,
   SEOUL_CENTER_COORDINATES,
 } from "@/lib/branches";
@@ -108,6 +110,51 @@ describe("branches helper", () => {
       const unknown = getBranchCoordinates({ name: "알수없는외딴지점" });
       expect(unknown.lat).toBeCloseTo(37.5665, 2);
       expect(unknown.lng).toBeCloseTo(126.9779, 2);
+    });
+  });
+
+  describe("branchSlug", () => {
+    it("strips the trailing 점 suffix for clean URLs", () => {
+      expect(branchSlug("강남점")).toBe("강남");
+      expect(branchSlug("잠실점")).toBe("잠실");
+      expect(branchSlug("홍대입구역점")).toBe("홍대입구역");
+    });
+
+    it("converts legacy English names through the Korean mapping first", () => {
+      expect(branchSlug("spacebook-seed-gangnam")).toBe("강남");
+      expect(branchSlug("legacy-jamsil")).toBe("잠실");
+    });
+
+    it("keeps names without the 점 suffix as-is", () => {
+      expect(branchSlug("스페이스북 성수")).toBe("스페이스북 성수");
+      expect(branchSlug("gangnam")).toBe("gangnam");
+    });
+  });
+
+  describe("findBranchBySlug", () => {
+    const list = [
+      { id: "b1", name: "강남점" },
+      { id: "b2", name: "잠실점" },
+      { id: "b3", name: "spacebook-seed-hongdae" },
+    ];
+
+    it("resolves slug without the 점 suffix", () => {
+      expect(findBranchBySlug(list, "강남")?.id).toBe("b1");
+      expect(findBranchBySlug(list, "잠실")?.id).toBe("b2");
+    });
+
+    it("resolves slug with the 점 suffix and raw DB names", () => {
+      expect(findBranchBySlug(list, "강남점")?.id).toBe("b1");
+      expect(findBranchBySlug(list, "spacebook-seed-hongdae")?.id).toBe("b3");
+    });
+
+    it("handles percent-encoded Korean slugs", () => {
+      expect(findBranchBySlug(list, encodeURIComponent("강남"))?.id).toBe("b1");
+    });
+
+    it("returns undefined for unknown slugs", () => {
+      expect(findBranchBySlug(list, "없는곳")).toBeUndefined();
+      expect(findBranchBySlug(list, "")).toBeUndefined();
     });
   });
 

@@ -1,19 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
 import BookPage from "@/app/(customer)/book/page";
 import { createDb, schema } from "@/db";
 import { eq } from "drizzle-orm";
 
 process.loadEnvFile?.();
 
-describe("BookPage Branch Map integration", () => {
+describe("/book redirect to /branch/[slug]", () => {
   const db = createDb();
   let branchAId: string;
   let branchBId: string;
   let roomAId: string;
 
   beforeEach(async () => {
-    // Insert two test branches with Korean names and coordinates
     const [bA] = await db
       .insert(schema.branches)
       .values({
@@ -60,36 +58,27 @@ describe("BookPage Branch Map integration", () => {
     }
   });
 
-  it("renders Korean branch name in subtitle and displays Kakao map selector", async () => {
-    const pageElement = await BookPage({
-      searchParams: Promise.resolve({ branch: branchAId }),
-    });
-
-    const html = renderToStaticMarkup(pageElement);
-
-    // Subtitle contains Korean branch name
-    expect(html).toContain("강남테스트점의 룸을 선택하세요.");
-
-    // Contains Kakao branch map container
-    expect(html).toContain('data-testid="kakao-branch-map"');
-    expect(html).toContain("지도로 지점 찾기");
-
-    // Contains branch markers for both Korean branches
-    expect(html).toContain("강남테스트점");
-    expect(html).toContain("잠실테스트점");
-
-    // Contains room card
-    expect(html).toContain("스튜디오A");
+  it("redirects /book to a branch slug page", async () => {
+    let digest = "";
+    try {
+      await BookPage({ searchParams: Promise.resolve({}) });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toMatch(/NEXT_REDIRECT/);
+    expect(digest).toContain("/branch/");
   });
 
-  it("switches selected branch via query parameter and updates room list", async () => {
-    const pageElement = await BookPage({
-      searchParams: Promise.resolve({ branch: branchBId }),
-    });
-
-    const html = renderToStaticMarkup(pageElement);
-
-    expect(html).toContain("잠실테스트점의 룸을 선택하세요.");
-    expect(html).toContain("이 지점에 등록된 룸이 없습니다.");
+  it("maps the legacy ?branch=<id> query to the branch slug and keeps ?room", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({ branch: branchBId, room: roomAId }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toContain(`/branch/${encodeURIComponent("잠실테스트")}`);
+    expect(digest).toContain(`room=${roomAId}`);
   });
 });

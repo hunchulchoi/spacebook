@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { BranchExplorer } from "@/components/branch-explorer";
+import type { CatalogRoomItem } from "@/components/book-room-catalog";
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
+
+const BRANCHES = [
+  {
+    id: "b-gangnam",
+    name: "강남점",
+    slug: "강남",
+    address: "서울 강남구 테헤란로 1",
+    latitude: 37.497952,
+    longitude: 127.027619,
+    roomCount: 1,
+  },
+  {
+    id: "b-jamsil",
+    name: "잠실점",
+    slug: "잠실",
+    address: "서울 송파구 올림픽로 300",
+    latitude: 37.513261,
+    longitude: 127.100134,
+    roomCount: 1,
+  },
+];
+
+const room = (id: string, name: string): CatalogRoomItem => ({
+  id,
+  name,
+  capacity: 4,
+  sizeM2: 20,
+  hourlyPrice: 15000,
+  openHour: 9,
+  closeHour: 22,
+  photoUrl: null,
+  amenities: [],
+  availability: "available",
+});
+
+const ROOMS = {
+  "b-gangnam": [room("r-g1", "강남A룸")],
+  "b-jamsil": [room("r-j1", "잠실B룸")],
+};
+
+function mount(initialBranchId = "b-gangnam") {
+  return render(
+    <BranchExplorer
+      branches={BRANCHES}
+      roomsByBranch={ROOMS}
+      initialBranchId={initialBranchId}
+      kakaoJsKey={undefined}
+    />,
+  );
+}
+
+describe("BranchExplorer — SPA branch switching", () => {
+  it("renders the initially selected branch rooms", () => {
+    mount();
+    expect(screen.getByText("강남A룸")).toBeDefined();
+    expect(screen.queryByText("잠실B룸")).toBeNull();
+    expect(screen.getByText(/강남점의 룸을 선택하세요/)).toBeDefined();
+  });
+
+  it("switches branch client-side via chip without navigation and updates the URL", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("branch-chip-b-jamsil"));
+
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+    expect(screen.queryByText("강남A룸")).toBeNull();
+    expect(decodeURIComponent(window.location.pathname)).toBe("/branch/잠실");
+    expect(window.location.search).toBe("");
+  });
+
+  it("switches branch via map footer selector", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("map-select-b-jamsil"));
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+    expect(decodeURIComponent(window.location.pathname)).toBe("/branch/잠실");
+  });
+
+  it("restores the branch on browser back (popstate)", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("branch-chip-b-jamsil"));
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+
+    // simulate browser back
+    window.history.pushState(null, "", "/branch/%EA%B0%95%EB%82%A8");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.getByText("강남A룸")).toBeDefined();
+    expect(screen.queryByText("잠실B룸")).toBeNull();
+  });
+
+  it("drops a stale ?room= param when switching branches", () => {
+    window.history.replaceState(null, "", "/branch/강남?room=r-g1");
+    mount();
+    fireEvent.click(screen.getByTestId("branch-chip-b-jamsil"));
+
+    expect(window.location.search).toBe("");
+    expect(decodeURIComponent(window.location.pathname)).toBe("/branch/잠실");
+  });
+});

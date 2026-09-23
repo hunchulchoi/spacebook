@@ -5,10 +5,14 @@ import { BrandLogo } from "./brand-logo";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
 
-function isActive(itemHref: string, activePath: string): boolean {
+function isActive(item: NavItem, activePath: string): boolean {
   if (!activePath) return false;
-  if (activePath === itemHref) return true;
-  return itemHref !== "/" && activePath.startsWith(itemHref + "/");
+  const prefixes = item.match ?? [item.href];
+  return prefixes.some(
+    (prefix) =>
+      activePath === prefix ||
+      (prefix !== "/" && activePath.startsWith(prefix + "/")),
+  );
 }
 
 /** Longest matching href wins, so /book doesn't stay active under /book/lookup. */
@@ -16,7 +20,7 @@ export function activeHref(items: NavItem[], path: string): string | null {
   let best: string | null = null;
   for (const item of items) {
     if (
-      isActive(item.href, path) &&
+      isActive(item, path) &&
       (best === null || item.href.length > best.length)
     ) {
       best = item.href;

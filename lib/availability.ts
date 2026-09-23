@@ -1,5 +1,6 @@
 import { and, eq, gt, lt, ne } from "drizzle-orm";
 import { schema, type Db } from "@/db";
+import { type RoomAvailability } from "@/components/room-card";
 
 const KST = 9 * 3600_000;
 
@@ -46,4 +47,14 @@ export function listRoomBookings(db: Db, roomId: string, from: Date, to: Date) {
         ne(schema.slotBookings.status, "cancelled"),
       ),
     );
+}
+
+/** Room list badge availability from bookings overlapping "now". */
+export function availabilityOf(
+  statuses: { status: string }[],
+): RoomAvailability {
+  if (statuses.some((b) => b.status === "blocked")) return "blocked";
+  if (statuses.some((b) => b.status === "in_use")) return "in_use";
+  if (statuses.some((b) => b.status === "confirmed")) return "booked";
+  return "available";
 }

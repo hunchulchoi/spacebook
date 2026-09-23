@@ -96,6 +96,47 @@ export function formatBranchKoreanName(name: string): string {
 }
 
 /**
+ * URL-safe branch slug for `/branch/[slug]` routes.
+ * Korean formatted name minus the trailing "점" suffix ("강남점" → "강남").
+ * Names without the suffix are used as-is. Always pass through
+ * encodeURIComponent when embedding in a URL.
+ */
+export function branchSlug(name: string): string {
+  const formatted = formatBranchKoreanName(name).trim();
+  const stripped = formatted.endsWith("점") ? formatted.slice(0, -1) : formatted;
+  return stripped || formatted;
+}
+
+/**
+ * Resolves a `/branch/[slug]` path segment back to a branch record.
+ * Matches the slug with or without the "점" suffix, the raw DB name,
+ * and percent-encoded input — all case-insensitively.
+ */
+export function findBranchBySlug<T extends { name: string }>(
+  branches: T[],
+  slug: string,
+): T | undefined {
+  if (!slug) return undefined;
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch {
+    // keep raw value
+  }
+  const target = decoded.trim().toLowerCase();
+  if (!target) return undefined;
+  return branches.find((b) => {
+    const formatted = formatBranchKoreanName(b.name).trim();
+    const stripped = formatted.endsWith("점")
+      ? formatted.slice(0, -1)
+      : formatted;
+    return [formatted, stripped, b.name.trim()].some(
+      (c) => c.toLowerCase() === target,
+    );
+  });
+}
+
+/**
  * Returns latitude and longitude for a branch record.
  * Uses stored numeric coords if valid and finite, otherwise maps from known branch names.
  */

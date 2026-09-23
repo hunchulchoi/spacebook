@@ -1,0 +1,136 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { BookEntryHeader } from "@/components/book-entry-header";
+import {
+  BookRoomCatalog,
+  type CatalogRoomItem,
+} from "@/components/book-room-catalog";
+import {
+  KakaoBranchMap,
+  type BranchMapItem,
+} from "@/components/kakao-branch-map";
+import { findBranchBySlug, formatBranchKoreanName } from "@/lib/branches";
+
+export interface ExplorerBranch extends BranchMapItem {
+  slug: string;
+}
+
+export interface BranchExplorerProps {
+  branches: ExplorerBranch[];
+  roomsByBranch: Record<string, CatalogRoomItem[]>;
+  initialBranchId?: string;
+  initialRoomId?: string;
+  kakaoJsKey?: string;
+}
+
+export function BranchExplorer({
+  branches,
+  roomsByBranch,
+  initialBranchId,
+  initialRoomId,
+  kakaoJsKey,
+}: BranchExplorerProps) {
+  const [selectedId, setSelectedId] = useState(
+    () => initialBranchId ?? branches[0]?.id,
+  );
+  const branch =
+    branches.find((b) => b.id === selectedId) ?? branches[0];
+  const branchKoreanName = branch ? formatBranchKoreanName(branch.name) : "";
+  const rooms = branch ? (roomsByBranch[branch.id] ?? []) : [];
+
+  // Client-side branch switch — updates state and URL without navigation,
+  // dropping any stale ?room= param that belongs to the previous branch.
+  const handleSelect = useCallback(
+    (branchId: string) => {
+      const target = branches.find((b) => b.id === branchId);
+      if (!target) return;
+      setSelectedId(branchId);
+      if (typeof window !== "undefined") {
+        const url = `/branch/${encodeURIComponent(target.slug)}`;
+        if (window.location.pathname !== url) {
+          window.history.pushState(null, "", url);
+        }
+      }
+    },
+    [branches],
+  );
+
+  // Browser back/forward: restore selection from the /branch/<slug> path.
+  useEffect(() => {
+    const onPopState = () => {
+      const match = window.location.pathname.match(/^\/branch\/(.+)$/);
+      if (!match) return;
+      const target = findBranchBySlug(branches, match[1]);
+      if (target) setSelectedId(target.id);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [branches]);
+
+  return (
+    <div className="space-y-6">
+      <BookEntryHeader
+        title="공간 예약"
+        subtitle={
+          branch ? `${branchKoreanName}의 룸을 선택하세요.` : "지점을 선택하세요."
+        }
+      />
+
+      {branches.length > 0 && (
+        <KakaoBranchMap
+          branches={branches}
+          selectedBranchId={branch?.id}
+          onSelectBranch={handleSelect}
+          kakaoJsKey={kakaoJsKey}
+        />
+      )}
+
+      {branches.length > 1 && (
+        <div
+          role="group"
+          aria-label="지점 선택"
+          className="flex gap-2 overflow-x-auto pb-1"
+        >
+          {branches.map((b) => {
+            const on = b.id === branch?.id;
+            const kName = formatBranchKoreanName(b.name);
+            return (
+              <button
+                key={b.id}
+                type="button"
+                data-testid={`branch-chip-${b.id}`}
+                aria-current={on ? "true" : undefined}
+                onClick={() => handleSelect(b.id)}
+                className={`flex min-h-[44px] shrink-0 items-center rounded-chip border px-4 py-2 text-[13px] font-medium transition-all duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                  on
+                    ? "border-accent bg-accent-soft text-accent"
+                    : "border-border bg-surface text-muted hover:text-ink"
+                }`}
+              >
+                {kName}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!branch ? (
+        <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
+          등록된 지점이 없습니다.
+        </p>
+      ) : rooms.length === 0 ? (
+        <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
+          이 지점에 등록된 룸이 없습니다.
+        </p>
+      ) : (
+        <BookRoomCatalog
+          key={branch.id}
+          branchName={branchKoreanName}
+          initialSelectedRoomId={initialRoomId}
+          rooms={rooms}
+        />
+      )}
+    </div>
+  );
+}
