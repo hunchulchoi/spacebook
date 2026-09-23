@@ -44,7 +44,13 @@ declare global {
           setCenter: (latlng: unknown) => void;
           panTo: (latlng: unknown) => void;
           setLevel: (level: number) => void;
-          setBounds: (bounds: unknown) => void;
+          setBounds: (
+            bounds: unknown,
+            paddingTop?: number,
+            paddingRight?: number,
+            paddingBottom?: number,
+            paddingLeft?: number,
+          ) => void;
           relayout: () => void;
         };
         Marker: new (options: {
@@ -74,7 +80,13 @@ interface KakaoMapInstance {
   setCenter: (latlng: unknown) => void;
   panTo: (latlng: unknown) => void;
   setLevel: (level: number) => void;
-  setBounds: (bounds: unknown) => void;
+  setBounds: (
+    bounds: unknown,
+    paddingTop?: number,
+    paddingRight?: number,
+    paddingBottom?: number,
+    paddingLeft?: number,
+  ) => void;
   relayout: () => void;
 }
 
@@ -121,10 +133,14 @@ export function KakaoBranchMap({
 
     let isMounted = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let existingScript: HTMLScriptElement | null = null;
+    let existingLoadHandler: (() => void) | null = null;
 
     const onSdkReady = () => {
-      if (!isMounted) return;
-      if (typeof window.kakao?.maps?.load === "function") {
+      // Script may load but fail to initialize kakao.maps (bad key, unregistered
+      // domain). Only then keep sdkLoaded=false so the fallback view stays.
+      if (!isMounted || !window.kakao?.maps) return;
+      if (typeof window.kakao.maps.load === "function") {
         window.kakao.maps.load(() => {
           if (isMounted) setSdkLoaded(true);
         });
@@ -147,10 +163,12 @@ export function KakaoBranchMap({
         onSdkReady();
         return;
       }
-      existing.addEventListener("load", () => {
+      existingLoadHandler = () => {
         existing.dataset.loaded = "true";
         onSdkReady();
-      });
+      };
+      existing.addEventListener("load", existingLoadHandler);
+      existingScript = existing;
     } else {
       const script = document.createElement("script");
       script.id = scriptId;
@@ -178,23 +196,45 @@ export function KakaoBranchMap({
     return () => {
       isMounted = false;
       if (pollTimer) clearInterval(pollTimer);
+      if (existingScript && existingLoadHandler) {
+        existingScript.removeEventListener("load", existingLoadHandler);
+      }
     };
   }, [kakaoJsKey]);
 
-  // Handle map resizing and centering when expanding or full-view toggled
+  // Fit the viewport so every branch marker stays on screen. Branches are
+  // spread across Seoul (e.g. 강남~홍대 ~10km), so a fixed zoom level can push
+  // other markers off-screen. Returns false for 0-1 branches.
+  const fitAllBranches = useCallback(() => {
+    const kakao = typeof window !== "undefined" ? window.kakao : undefined;
+    const map = mapInstanceRef.current;
+    if (!kakao?.maps || !map || branches.length <= 1) return false;
+
+    const bounds = new kakao.maps.LatLngBounds();
+    branches.forEach((branch) => {
+      const coords = getBranchCoordinates(branch);
+      bounds.extend(new kakao.maps.LatLng(coords.lat, coords.lng));
+    });
+    // Padding leaves room for the pill overlays lifted by yAnchor
+    map.setBounds(bounds, 64, 48, 64, 48);
+    return true;
+  }, [branches]);
+
+  // Handle map resizing and viewport refit when expanding or full-view toggled
   useEffect(() => {
     if (!isExpanded || !mapInstanceRef.current) return;
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
     if (!kakao?.maps) return;
 
-    const coords = activeBranch
-      ? getBranchCoordinates(activeBranch)
-      : SEOUL_CENTER_COORDINATES;
-    const center = new kakao.maps.LatLng(coords.lat, coords.lng);
-
     mapInstanceRef.current.relayout();
-    mapInstanceRef.current.setCenter(center);
-  }, [isExpanded, isFullView, activeBranch]);
+    if (!fitAllBranches()) {
+      const coords = activeBranch
+        ? getBranchCoordinates(activeBranch)
+        : SEOUL_CENTER_COORDINATES;
+      const center = new kakao.maps.LatLng(coords.lat, coords.lng);
+      mapInstanceRef.current.setCenter(center);
+    }
+  }, [isExpanded, isFullView, activeBranch, fitAllBranches]);
 
   // Initialize or update Kakao Map when SDK is ready and expanded
   useEffect(() => {
@@ -214,16 +254,7 @@ export function KakaoBranchMap({
         level: 7,
       });
       mapInstanceRef.current = map;
-      // Branches are spread across Seoul (e.g. 강남~홍대 ~10km), so a fixed
-      // zoom level can push other markers off-screen. Fit bounds to all of them.
-      if (branches.length > 1) {
-        const bounds = new kakao.maps.LatLngBounds();
-        branches.forEach((branch) => {
-          const bCoords = getBranchCoordinates(branch);
-          bounds.extend(new kakao.maps.LatLng(bCoords.lat, bCoords.lng));
-        });
-        map.setBounds(bounds);
-      }
+      fitAllBranches();
     } else {
       mapInstanceRef.current.panTo(center);
     }
@@ -234,10 +265,19 @@ export function KakaoBranchMap({
     markersRef.current.forEach((marker) => marker.setMap(null));
     markersRef.current = [];
 
-    // Render accessible, XSS-safe CustomOverlay markers for each branch
+    // Render accessible, XSS-safe CustomOverlay markers for each branch.
+    // Branches without valid coordinates all fall back to Seoul center and
+    // would stack into an unclickable pile — nudge duplicates slightly apart.
+    const positionCounts = new Map<string, number>();
     branches.forEach((branch) => {
       const bCoords = getBranchCoordinates(branch);
-      const position = new kakao.maps.LatLng(bCoords.lat, bCoords.lng);
+      const posKey = `${bCoords.lat},${bCoords.lng}`;
+      const dupIndex = positionCounts.get(posKey) ?? 0;
+      positionCounts.set(posKey, dupIndex + 1);
+      const position = new kakao.maps.LatLng(
+        bCoords.lat + dupIndex * 0.0012,
+        bCoords.lng + dupIndex * 0.0012,
+      );
       const isSelected = branch.id === activeBranch?.id;
       const kName = formatBranchKoreanName(branch.name);
 
@@ -268,7 +308,7 @@ export function KakaoBranchMap({
 
       markersRef.current.push(overlay);
     });
-  }, [sdkLoaded, isExpanded, activeBranch, branches, handleSelect]);
+  }, [sdkLoaded, isExpanded, activeBranch, branches, handleSelect, fitAllBranches]);
 
   if (branches.length === 0) {
     return null;

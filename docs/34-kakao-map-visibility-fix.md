@@ -29,17 +29,20 @@
 
 ### `components/kakao-branch-map.tsx`
 
-- `Window.kakao` 타입 선언에 `LatLngBounds`, `Map.setBounds` 추가.
-- 지도 최초 생성 시 지점이 2개 이상이면 `kakao.maps.LatLngBounds`에 모든 지점 좌표를 `extend`하고 `map.setBounds(bounds)`로 뷰포트를 맞춤 — 모든 마커가 초기 화면에 표시됨.
-- 지점 선택 변경 시에는 기존 `panTo` 동작 유지 (줌 리셋 방지).
-- 지점 1개일 때는 기존 `center + level 7` 유지 (단일 좌표 setBounds의 과도한 줌인 방지).
+- `Window.kakao` 타입 선언에 `LatLngBounds`, `Map.setBounds(bounds, paddingTop, paddingRight, paddingBottom, paddingLeft)` 추가.
+- `fitAllBranches()` 헬퍼로 모든 지점 좌표를 `LatLngBounds.extend` 후 `map.setBounds(bounds, 64, 48, 64, 48)` — 오버레이 라벨(yAnchor 1.2)이 잘리지 않도록 패딩 적용. 지점 1개 이하면 `false` 반환해 기존 `center + level 7` 유지.
+- 적용 시점: 지도 최초 생성 + 접기/펼치기·전체보기 토글 시 `relayout()` 후에도 재적용(리뷰 반영 — 기존에는 `setCenter(선택지점)`만 호출해 bounds가 풀리며 가장자리 마커가 화면 밖으로 나가는 문제가 있었음). 지점 선택 변경 시에는 `panTo` 유지.
+- **중복 좌표 오프셋**: 좌표 없는 지점들이 서울시청 폴백 좌표에 겹쳐 클릭 불가능해지는 문제 → 동일 좌표 마커를 0.0012°(약 130m)씩 오프셋 배치.
+- **SDK 부분 실패 방어**: 스크립트 `load` 이벤트가 발생해도 `window.kakao.maps`가 없으면(잘못된 키/미등록 도메인) `sdkLoaded`를 `false`로 유지해 선택 가능한 폴백 뷰가 계속 표시되도록 수정. 기존에는 `sdkLoaded=true`로 세팅돼 빈 지도 영역만 남았음.
+- 기존 `<script>` 태그 재사용 경로의 `load` 리스너에 cleanup 추가 (StrictMode 리마운트 중복 호출 방지).
 
 ## 검증 및 테스트
 
 - `tests/kakao-branch-map.test.tsx`:
-  - 기존 SDK mock에 `LatLngBounds`/`setBounds` 추가, bounds 호출 검증.
-  - 신규 테스트 "fits the map viewport to all branch coordinates so no marker is off-screen": 모든 지점 좌표가 `bounds.extend`에 전달되고 `setBounds`가 호출되는지 검증.
-- 전체 40개 테스트 파일, 433개 테스트 통과. `tsc --noEmit` 0건.
+  - 기존 SDK mock에 `LatLngBounds`/`setBounds` 추가, bounds 호출 + 패딩 인자 검증.
+  - 신규 테스트: 모든 지점 좌표 `bounds.extend`/`setBounds` 검증, 접기·펼치기 후 bounds 재적용, 동일 폴백 좌표 마커 오프셋, SDK 스크립트 로드 후 `kakao.maps` 부재 시 폴백 유지.
+- 전체 40개 테스트 파일, 435개 테스트 통과. `tsc --noEmit` 0건, eslint 0건.
+- 코드 리뷰(codex, cursor-agent) 지적사항 반영 완료. `agy`는 쿼터 초과로 리뷰 불가.
 
 ## 배포 체크리스트
 

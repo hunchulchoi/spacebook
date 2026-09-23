@@ -226,7 +226,7 @@ describe("KakaoBranchMap", () => {
     expect(CustomOverlayConstructor).toHaveBeenCalledTimes(MOCK_BRANCHES.length);
     // 모든 지점 마커가 뷰포트 안에 들어오도록 bounds를 맞춰야 한다
     expect(boundsMock.extend).toHaveBeenCalledTimes(MOCK_BRANCHES.length);
-    expect(mapMock.setBounds).toHaveBeenCalledWith(boundsMock);
+    expect(mapMock.setBounds).toHaveBeenCalledWith(boundsMock, 64, 48, 64, 48);
 
     // Toggle collapse then expand to verify relayout is called
     const toggleBtn = screen.getByRole("button", { name: "지도 접기" });
@@ -234,7 +234,8 @@ describe("KakaoBranchMap", () => {
     fireEvent.click(toggleBtn); // expanded again
 
     expect(mapMock.relayout).toHaveBeenCalled();
-    expect(mapMock.setCenter).toHaveBeenCalled();
+    // 다시 펼칠 때도 전체 지점이 보이도록 bounds를 재적용해야 한다
+    expect(mapMock.setBounds).toHaveBeenCalledTimes(2);
 
     delete window.kakao;
   });
@@ -289,7 +290,7 @@ describe("KakaoBranchMap", () => {
       />,
     );
 
-    expect(setBounds).toHaveBeenCalledWith(boundsMock);
+    expect(setBounds).toHaveBeenCalledWith(boundsMock, 64, 48, 64, 48);
     expect(extendedLatLngs).toEqual(
       expect.arrayContaining(
         MOCK_BRANCHES.map((b) =>
@@ -299,6 +300,87 @@ describe("KakaoBranchMap", () => {
     );
 
     delete window.kakao;
+  });
+
+  it("offsets markers for branches that resolve to identical fallback coordinates", () => {
+    const positions: { lat: number; lng: number }[] = [];
+    const CustomOverlayConstructor = vi.fn(function (
+      this: unknown,
+      options: { position: { getLat: () => number; getLng: () => number } },
+    ) {
+      positions.push({
+        lat: options.position.getLat(),
+        lng: options.position.getLng(),
+      });
+      return { setMap: vi.fn() };
+    });
+
+    type KakaoMaps = NonNullable<Window["kakao"]>["maps"];
+
+    window.kakao = {
+      maps: {
+        load: (cb: () => void) => cb(),
+        LatLng: function (
+          this: { getLat: () => number; getLng: () => number },
+          lat: number,
+          lng: number,
+        ) {
+          this.getLat = () => lat;
+          this.getLng = () => lng;
+        } as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: vi.fn(function (this: unknown) {
+          return { extend: vi.fn() };
+        }) as unknown as KakaoMaps["LatLngBounds"],
+        Map: vi.fn(function (this: unknown) {
+          return {
+            setCenter: vi.fn(),
+            panTo: vi.fn(),
+            setLevel: vi.fn(),
+            setBounds: vi.fn(),
+            relayout: vi.fn(),
+          };
+        }) as unknown as KakaoMaps["Map"],
+        Marker: vi.fn() as unknown as KakaoMaps["Marker"],
+        CustomOverlay: CustomOverlayConstructor as unknown as KakaoMaps["CustomOverlay"],
+        event: { addListener: vi.fn() },
+      },
+    };
+
+    // No coordinates, names/addresses matching no preset → both fall back to Seoul center
+    render(
+      <KakaoBranchMap
+        branches={[
+          { id: "b-unknown-a", name: "미지정지점A" },
+          { id: "b-unknown-b", name: "미지정지점B" },
+        ]}
+        kakaoJsKey="test-key"
+      />,
+    );
+
+    expect(positions).toHaveLength(2);
+    expect(positions[0]).not.toEqual(positions[1]);
+
+    delete window.kakao;
+  });
+
+  it("keeps the fallback view when the SDK script loads but window.kakao.maps is unavailable", () => {
+    render(
+      <KakaoBranchMap
+        branches={MOCK_BRANCHES}
+        selectedBranchId="b-gangnam"
+        kakaoJsKey="bad-key"
+      />,
+    );
+
+    const script = document.getElementById("kakao-maps-sdk");
+    expect(script).not.toBeNull();
+    script!.dispatchEvent(new Event("load"));
+
+    // SDK unusable → interactive fallback pins must remain visible
+    expect(screen.getByTestId("branch-pin-b-gangnam")).toBeDefined();
+    expect(screen.getByTestId("branch-pin-b-jamsil")).toBeDefined();
+
+    script!.remove();
   });
 
   it("handles empty branches array gracefully without crashing", () => {
