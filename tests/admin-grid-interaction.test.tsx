@@ -227,6 +227,114 @@ describe("AdminDayGrid interactions", () => {
     });
   });
 
+  it("an open tooltip clears when a drag starts, on scroll, Escape and pointercancel", async () => {
+    renderGrid({ ...baseProps, bookings: [bk1] });
+    const booked = cellBtn("A룸", "10:00", "예약됨");
+    // drag start on another cell clears the open tooltip
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("B룸", "13:00", "예약 가능"));
+    });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    await act(async () => {
+      fireEvent.pointerDown(booked, { clientX: 5, clientY: 5 });
+      fireEvent.pointerMove(window, { clientX: 40, clientY: 5 });
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await act(async () => {
+      fireEvent.pointerUp(window); // no-op drop — same position, no dialog
+    });
+    // scroll clears
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("B룸", "13:00", "예약 가능"));
+    });
+    await act(async () => {
+      fireEvent.scroll(window);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    // Escape clears
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("B룸", "13:00", "예약 가능"));
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    // pointercancel clears
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("B룸", "13:00", "예약 가능"));
+    });
+    await act(async () => {
+      fireEvent.pointerCancel(window);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("tooltip hides while the detail drawer is open", async () => {
+    renderGrid({ ...baseProps, bookings: [bk1] });
+    const cell = cellBtn("A룸", "10:00", "예약됨");
+    await act(async () => {
+      fireEvent.pointerEnter(cell);
+    });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    await act(async () => tap(cell));
+    expect(screen.getByText("예약 상세")).toBeTruthy();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("tooltip re-derives the cell after data refresh — no stale booking", async () => {
+    const { rerender } = renderGrid({ ...baseProps, bookings: [bk1] });
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("A룸", "10:00", "예약됨"));
+    });
+    expect(screen.getByRole("tooltip").textContent).toContain("홍길동");
+    // booking moved away — the same cell is now just "예약 가능"
+    rerender(
+      createElement(
+        "div",
+        null,
+        createElement(ToastHost),
+        createElement(AdminDayGrid, { ...baseProps, bookings: [] }),
+      ),
+    );
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toContain("예약 가능");
+    expect(tip.textContent).not.toContain("홍길동");
+  });
+
+  it("hovering buffer and blocked cells shows their tooltip content", async () => {
+    renderGrid({
+      ...baseProps,
+      rooms: [
+        { ...baseProps.rooms[0], bufferMinutes: 30 },
+        baseProps.rooms[1],
+      ],
+      bookings: [
+        bk1,
+        {
+          ...bk1,
+          id: "33333333-3333-4333-8333-333333333333",
+          roomId: "r2",
+          status: "blocked" as const,
+          customerName: null,
+          blockReason: "냉난방 점검",
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.pointerEnter(cellBtn("A룸", "12:00", "청소 버퍼"));
+    });
+    const buf = screen.getByRole("tooltip");
+    expect(buf.textContent).toContain("청소 버퍼");
+    expect(buf.textContent).toContain("12:00–12:30");
+    await act(async () => {
+      fireEvent.pointerLeave(cellBtn("A룸", "12:00", "청소 버퍼"));
+      fireEvent.pointerEnter(cellBtn("B룸", "10:00", "차단됨"));
+    });
+    const blk = screen.getByRole("tooltip");
+    expect(blk.textContent).toContain("차단됨");
+    expect(blk.textContent).toContain("냉난방 점검");
+  });
+
   it("notification permission button requests once then hides", async () => {
     const req = vi.fn(async () => "granted" as NotificationPermission);
     (globalThis as { Notification?: unknown }).Notification = {

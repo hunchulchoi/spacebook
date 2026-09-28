@@ -128,10 +128,13 @@ export function AdminDayGrid(props: AdminDayGridProps) {
   } | null>(null);
   const [drag, setDragState] = useState<DragState | null>(null);
   const [hoverMs, setHoverMsState] = useState<number | null>(null);
-  /** hover/focus tooltip — fixed-position card anchored to the cell */
+  /** hover/focus tooltip — fixed-position card anchored to the cell.
+   *  stores the cell's identity (roomId+startMs), not the cell object:
+   *  a poll refresh rebuilds `rows`, and the tooltip re-derives live
+   *  data instead of showing a stale snapshot */
   const [tip, setTip] = useState<{
-    cell: GridCell;
-    roomName: string;
+    roomId: string;
+    startMs: number;
     x: number;
     top: number;
     bottom: number;
@@ -236,6 +239,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     const h = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const b = bookingsDated.find((x) => x.id === id);
+      setTip(null);
       if (b) setSelected(b);
       else
         pushToast({
@@ -414,6 +418,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       pendingRef.current = null;
       setDrag(null);
       setHoverMs(null);
+      setTip(null);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -425,7 +430,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     };
   }, []);
 
-  // esc closes any open overlay / cancels drag
+  // esc closes any open overlay / cancels drag / dismisses the tooltip
   useEffect(() => {
     if (
       !selected &&
@@ -434,7 +439,8 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       !cancelTarget &&
       !extendTarget &&
       !drag &&
-      !emgRoom
+      !emgRoom &&
+      !tip
     )
       return;
     const onKey = (e: KeyboardEvent) => {
@@ -447,6 +453,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         setEmgRoom(null);
         setDrag(null);
         setHoverMs(null);
+        setTip(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -459,8 +466,23 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     extendTarget,
     drag,
     emgRoom,
+    tip,
     pending,
   ]);
+
+  // a fixed-position tooltip can't follow a scrolled/resized viewport —
+  // drop it on any scroll (capture phase catches the grid's own
+  // overflow-x scroll, which doesn't bubble) or resize
+  useEffect(() => {
+    if (!tip) return;
+    const clear = () => setTip(null);
+    window.addEventListener("scroll", clear, true);
+    window.addEventListener("resize", clear);
+    return () => {
+      window.removeEventListener("scroll", clear, true);
+      window.removeEventListener("resize", clear);
+    };
+  }, [tip]);
 
   const pv = drag ? previewFor(drag, hoverMs) : null;
   const pvConflict =
@@ -471,13 +493,15 @@ export function AdminDayGrid(props: AdminDayGridProps) {
   /** anchor the tooltip to the hovered/focused cell — fixed positioning
    *  escapes the grid's overflow-x scroll container (a css tooltip inside
    *  the cell would clip at the top/bottom rows) */
-  function anchorTip(e: React.SyntheticEvent<HTMLElement>, cell: GridCell, roomName: string) {
+  function anchorTip(e: React.SyntheticEvent<HTMLElement>, cell: GridCell, roomId: string) {
     if (dragRef.current) return;
     const r = e.currentTarget.getBoundingClientRect();
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
     setTip({
-      cell,
-      roomName,
-      x: Math.min(Math.max(r.left + r.width / 2, 100), window.innerWidth - 100),
+      roomId,
+      startMs: cell.startMs,
+      // half of max-w-[240px] + margin — anything less clips the edge
+      x: Math.min(Math.max(r.left + r.width / 2, 128), Math.max(128, vw - 128)),
       top: r.top,
       bottom: r.bottom,
     });
@@ -495,8 +519,23 @@ export function AdminDayGrid(props: AdminDayGridProps) {
   const colStarts: number[] = [];
   for (let t = dayOpenMs; t < dayCloseMs; t += 1800_000) colStarts.push(t);
 
+  // live lookup — a poll refresh rebuilds `rows`, so the tooltip always
+  // renders the current cell (or hides when the cell is gone)
+  const tipRow = tip ? rows.find((r) => r.roomId === tip.roomId) : undefined;
+  const tipCell = tipRow?.cells.find((c) => c.startMs === tip!.startMs);
+  const overlayOpen =
+    !!selected ||
+    !!createAt ||
+    !!confirmMove ||
+    !!cancelTarget ||
+    !!extendTarget ||
+    !!emgRoom;
+
   return (
-    <div className={drag ? "select-none" : undefined}>
+    <div
+      className={drag ? "select-none" : undefined}
+      onPointerLeave={() => setTip(null)}
+    >
 
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
@@ -552,10 +591,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         <span className="text-muted">드래그: 이동 · 끝 셀 드래그: 리사이즈</span>
       </div>
 
-      <div
-        className="overflow-x-auto rounded-card border border-border bg-surface"
-        onScroll={() => setTip(null)}
-      >
+      <div className="overflow-x-auto rounded-card border border-border bg-surface">
         <table
           role="grid"
           aria-label="룸별 시간 가용 현황"
@@ -683,6 +719,12 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                           };
                           setHoverMs(cell.startMs);
                         }}
+                        aria-describedby={
+                          tip?.roomId === row.roomId &&
+                          tip?.startMs === cell.startMs
+                            ? "grid-cell-tip"
+                            : undefined
+                        }
                         onPointerEnter={(e) => {
                           if (dragRef.current) {
                             if (dragRef.current.booking.roomId === row.roomId) {
@@ -690,10 +732,10 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                             }
                             return;
                           }
-                          anchorTip(e, cell, row.roomName);
+                          anchorTip(e, cell, row.roomId);
                         }}
                         onPointerLeave={() => setTip(null)}
-                        onFocus={(e) => anchorTip(e, cell, row.roomName)}
+                        onFocus={(e) => anchorTip(e, cell, row.roomId)}
                         onBlur={() => setTip(null)}
                         onClick={() => {
                           setTip(null);
@@ -749,9 +791,10 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         </table>
       </div>
 
-      {tip && !drag && (
+      {tip && tipRow && tipCell && !drag && !overlayOpen && (
         <div
           role="tooltip"
+          id="grid-cell-tip"
           className="pointer-events-none fixed z-50 w-max max-w-[240px] -translate-x-1/2 rounded-chip border border-border bg-surface px-3 py-2 text-left shadow-modal"
           style={
             tip.top > 110
@@ -760,26 +803,26 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           }
         >
           <p className="text-[12px] font-medium text-ink">
-            {tip.roomName} · {STATUS_LABEL[tip.cell.status]}
+            {tipRow.roomName} · {STATUS_LABEL[tipCell.status]}
           </p>
-          {tip.cell.booking ? (
+          {tipCell.booking ? (
             <>
               <p className="mt-0.5 text-[12px] tabular-nums text-ink">
-                {fmtHM(tip.cell.booking.start.getTime())}–
-                {fmtHM(tip.cell.booking.end.getTime())}
+                {fmtHM(tipCell.booking.start.getTime())}–
+                {fmtHM(tipCell.booking.end.getTime())}
               </p>
               <p className="text-[11px] text-muted">
-                {tip.cell.booking.customerName &&
-                  `${tip.cell.booking.customerName} · `}
-                {tip.cell.booking.status === "blocked"
-                  ? tip.cell.booking.blockReason || "운영 차단"
-                  : `${tip.cell.booking.partySize}명 · ${tip.cell.booking.totalPrice.toLocaleString("ko-KR")}원`}
+                {tipCell.booking.customerName &&
+                  `${tipCell.booking.customerName} · `}
+                {tipCell.booking.status === "blocked"
+                  ? tipCell.booking.blockReason || "운영 차단"
+                  : `${tipCell.booking.partySize}명 · ${tipCell.booking.totalPrice.toLocaleString("ko-KR")}원`}
               </p>
             </>
           ) : (
             <p className="mt-0.5 text-[12px] tabular-nums text-muted">
-              {fmtHM(tip.cell.startMs)}–{fmtHM(tip.cell.endMs)}
-              {tip.cell.status === "buffer" && " · 직전 예약 청소 시간"}
+              {fmtHM(tipCell.startMs)}–{fmtHM(tipCell.endMs)}
+              {tipCell.status === "buffer" && " · 직전 예약 청소 시간"}
             </p>
           )}
         </div>
