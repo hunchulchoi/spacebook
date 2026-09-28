@@ -33,6 +33,11 @@ CSV보내기가 항상 같은 결과를 보여주도록 했다.
   guest/status/amount) + `dir`(asc/desc). 기본은 `start desc`.
 - `bookingOrder()`: `id desc`를 항상 2차 정렬로 붙여 페이지네이션이
   결정적. `guest`는 left join nullable이라 양방향 모두 `NULLS LAST`.
+- 지점은 **표시 한글명**으로 정렬 — `lower(name)`에 대한 CASE 매핑
+  (`legacy-gangnam` → `강남점`). 상태는 라벨 문자열이 아닌
+  **워크플로 순위**(BOOKING_STATUSES 인덱스)로 정렬 — DB 콜레이션
+  (en_US.utf8)의 한글 비교가 직관과 다르기 때문.
+- `q`의 지점 별칭 조회는 `lower(branches.name) IN ...` — 대소문자 무관.
 - 그리드 헤더가 정렬 링크(GET) — 현재 컬럼 클릭 시 방향 토글, 다른 컬럼은
   첫 클릭 asc(숫자 컬럼 `amount`는 desc). 정렬 시 페이지는 1로 리셋.
 - 정렬이 전체 필터 결과에 적용되므로 CSV export도 같은 순서로 나감
@@ -45,7 +50,7 @@ CSV보내기가 항상 같은 결과를 보여주도록 했다.
   - 카드 상단에 `role="search"` GET 폼: 검색 input(`name="q"`) + 검색 버튼.
   - `params`(branch/status/from/to) + sort/dir을 hidden input으로 실어
     검색 시 기존 필터·정렬 유지.
-  - `q`가 활성이면 "검색 해제" 링크 — `q`만 빼고 나머지 유지.
+  - `q`가 활성이면 "검색 해제" 링크 — `q`만 빼고 필터·정렬 유지.
 - `page.tsx`:
   - `qs()` 병합 맵에 `q`/`sort`/`dir` 추가 → 지점/상태 칩, 페이지네이션,
     CSV 링크가 검색·정렬을 유지.
