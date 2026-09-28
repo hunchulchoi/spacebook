@@ -336,7 +336,7 @@ export function KakaoBranchMap({
               <circle cx="12" cy="10" r="3" />
             </svg>
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-ink sm:text-[15px]">
               지도로 지점 찾기
             </h2>

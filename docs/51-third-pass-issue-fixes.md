@@ -51,15 +51,31 @@
 - `lib/availability.ts` `availabilityOf(statuses, remainingFree)` —
   blocked > in_use 는 기존과 동일(지금 점유 상태 우선), 그 외에는
   잔여 공실 유무로 available/booked 판정.
-- `branch/[slug]/page.tsx` — 예약 쿼리를 "now 겹침"에서 오늘 윈도우
-  (+48h, 오버나이트 꼬리 포함)로 확장하고 룸별 잔여 공실 계산.
+- `branch/[slug]/page.tsx` — 예약 쿼리를 "now 겹침"에서 +48h로 확장
+  (오늘 오버나이트 꼬리 + 내일 윈도우 전체 포함)하고 룸별 잔여 공실 계산.
+- **배지 기간은 오늘 잔여 + 내일 윈도우** — 오늘이 다 차거나 마감이
+  지나도 내일 예약이 가능하면 "예약 가능"(마감 후 전 룸 "예약 완료"
+  방지, 리뷰 반영).
 
 | 상황 | 배지 |
 |---|---|
-| blocked 겹침 | 이용 불가 |
-| in_use 겹침 | 이용 중 |
-| 오늘 ≥2h 공실 있음 | 예약 가능 |
-| 오늘 남은 공실 없음 | 예약 완료 |
+| 지금 blocked 겹침 | 이용 불가 |
+| 지금 in_use 겹침 | 이용 중 |
+| 오늘 잔여 또는 내일 ≥2h 공실 | 예약 가능 |
+| 둘 다 없음 | 예약 완료 |
+
+- `availabilityOf`의 `remainingFree`는 필수 인자 — 호출 누락 시 배지가
+  영구 "예약 가능"으로 굳는 기본값 역방향 리스크 차단(리뷰 반영).
+
+### 알려진 한계
+
+- 배지는 서버 렌더 시점 계산 — 페이지를 열어 둔 동안 자정/예약 변동이
+  생겨도 새로고침 전까지 갱신되지 않는다(P2 후보).
+- 오버나이트 룸(현재 데이터 없음, 전 지점 9–22시): 자정~익일 마감
+  꼬리는 전날 윈도우 소속이라 오늘 윈도우 기준으로는 오늘 밤 영업을
+  본다 — 날짜칩이 "오늘"부터 시작하는 예약 UI와 동일 기준.
+- in_use/blocked 점유는 공실보다 우선 — "이용 중(저녁 예약 가능)" 같은
+  이중 표시는 미지원. 의도된 우선순위다.
 
 ## 테스트
 
@@ -67,6 +83,16 @@
 - `booking-step.test.tsx` — 모드 버튼 `break-keep`, `pb-36+`
 - `kakao-branch-map.test.tsx` — 두 버튼 `whitespace-nowrap`
 - `migration-report.test.ts` — 지점 `<td>` nowrap (DB 렌더)
-- `room-card.test.tsx` — `availabilityOf` 새 우선순위 + `remainingFreeRunMs` 4케이스
+- `room-card.test.tsx` — `availabilityOf` 새 우선순위(false 조합 포함) +
+  `remainingFreeRunMs` 6케이스(오버나이트·버퍼·마감 후 포함)
 
-전체 606 통과 · lint/tsc 클린.
+전체 607 통과 · lint/tsc 클린.
+
+## 3-에이전트 리뷰 반영 (codex / cursor-agent / agy)
+
+- `remainingFree` 필수 인자화 (기본값 역방향 리스크)
+- 마감 후 전 룸 "예약 완료" 방지 — 내일 윈도우까지 공실 체크
+- `pb-36` 고정 매치·지점 셀 nowrap 매치 타이트화
+- 지도 헤더 안쪽 타이틀 div `min-w-0` 추가
+- overnight·`remainingFree=false` 조합 테스트 추가
+- docs/10 가용 뱃지 AC를 새 의미로 갱신

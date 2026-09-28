@@ -59,8 +59,8 @@ export default async function BranchPage({
   }
 
   const now = new Date();
-  // today's KST window (+48h covers overnight tails) — the badge needs
-  // the whole day, not just bookings overlapping "now" (issue #50)
+  // badge horizon = rest of today + tomorrow's full window, so +48h
+  // also covers overnight tails (issue #50)
   const dayStartMs = kstDayStarts(now, 1)[0];
   const dayEndMs = dayStartMs + 48 * 3600_000;
   const roomIds = allRooms.map((r) => r.id);
@@ -110,20 +110,24 @@ export default async function BranchPage({
             b.startAt.getTime() <= now.getTime() &&
             b.endAt.getTime() > now.getTime(),
         ),
-        remainingFreeRunMs({
-          dayStartMs,
-          openHour: hours?.open ?? 9,
-          closeHour: hours?.close ?? 22,
-          nowMs: now.getTime(),
-          bookings: dayBookings
-            .filter((b) => b.roomId === r.id)
-            .map((b) => ({
-              start: b.startAt.getTime(),
-              end: b.endAt.getTime(),
-              status: b.status,
-            })),
-          bufferMin: r.bufferMinutes ?? 0,
-        }),
+        // 오늘 남은 공실이 없어도 내일 예약이 가능하면 "예약 가능" —
+        // 마감 후 전 룸이 "예약 완료"로 보이는 걸 막는다
+        [dayStartMs, dayStartMs + 24 * 3600_000].some((d) =>
+          remainingFreeRunMs({
+            dayStartMs: d,
+            openHour: hours?.open ?? 9,
+            closeHour: hours?.close ?? 22,
+            nowMs: now.getTime(),
+            bookings: dayBookings
+              .filter((b) => b.roomId === r.id)
+              .map((b) => ({
+                start: b.startAt.getTime(),
+                end: b.endAt.getTime(),
+                status: b.status,
+              })),
+            bufferMin: r.bufferMinutes ?? 0,
+          }),
+        ),
       ),
     });
   }

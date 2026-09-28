@@ -149,14 +149,17 @@ describe("availabilityOf", () => {
     expect(availabilityOf([], false)).toBe("booked");
     expect(availabilityOf([{ status: "confirmed" }], false)).toBe("booked");
     // a confirmed booking covers now but evening slots remain → 예약 가능
-    expect(availabilityOf([{ status: "confirmed" }])).toBe("available");
+    expect(availabilityOf([{ status: "confirmed" }], true)).toBe("available");
     // now-overlapping statuses still win regardless of remaining time
     expect(
-      availabilityOf([{ status: "confirmed" }, { status: "in_use" }]),
+      availabilityOf([{ status: "confirmed" }, { status: "in_use" }], true),
     ).toBe("in_use");
     expect(
-      availabilityOf([{ status: "in_use" }, { status: "blocked" }]),
+      availabilityOf([{ status: "in_use" }, { status: "blocked" }], true),
     ).toBe("blocked");
+    // …even when nothing is left afterwards
+    expect(availabilityOf([{ status: "in_use" }], false)).toBe("in_use");
+    expect(availabilityOf([{ status: "blocked" }], false)).toBe("blocked");
   });
 });
 
@@ -216,6 +219,35 @@ describe("remainingFreeRunMs", () => {
         closeHour: 22,
         nowMs: at(23),
         bookings: [],
+        bufferMin: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it("overnight rooms: window runs into next morning", () => {
+    // open 19:00 → 익일 08:00 — at 20:00 with no bookings the window is free
+    for (const nowMs of [at(18), at(20)]) {
+      expect(
+        remainingFreeRunMs({
+          dayStartMs: day,
+          openHour: 19,
+          closeHour: 8,
+          nowMs,
+          bookings: [],
+          bufferMin: 0,
+        }),
+      ).toBe(true);
+    }
+    // booked tonight → false
+    expect(
+      remainingFreeRunMs({
+        dayStartMs: day,
+        openHour: 19,
+        closeHour: 8,
+        nowMs: at(20),
+        bookings: [
+          { start: at(19), end: at(32), status: "confirmed" }, // 19:00→익일08:00
+        ],
         bufferMin: 0,
       }),
     ).toBe(false);

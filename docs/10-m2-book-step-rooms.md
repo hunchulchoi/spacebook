@@ -8,7 +8,7 @@
 | `RoomCard` | `components/room-card.tsx` — 사진(MinIO URL), 이름, 최대 인원·㎡, 시간당 가격, 가용 뱃지, 편의시설 칩. 카드 전체가 `/book/[roomId]` 링크 = 1탭 선택 |
 | `/book/[roomId]` | 룸 상세 placeholder (시간 선택은 #10) |
 | 스키마 | `rooms` + `photo_url`, `size_m2`, `amenities text[]` (migration 0004) |
-| 가용 뱃지 | 현재 시각과 겹치는 예약으로 계산: blocked > in_use > confirmed(booked) > available |
+| 가용 뱃지 | 지금 점유(blocked > in_use) 우선, 그 외엔 배지 기간(오늘 잔여+내일) ≥2h 공실 유무로 available/booked — #50에서 변경, 구식 `confirmed→booked` 규칙 폐기 |
 | Seed | A룸(6명/22㎡/wifi+projector+whiteboard), B룸(10명/45㎡/wifi+tv+speaker+coffee), MinIO public URL 사진 |
 
 ## AC 대조

@@ -41,7 +41,7 @@ describe("BookingStep", () => {
     }
     // 하단 고정 요약 바(탭 48px + 바 ~80px)보다 큰 하단 패딩 —
     // pb-28(112px)은 사유 문구 끝이 영구적으로 가려졌다
-    expect(html).toMatch(/pb-(3[6-9]|[4-9]\d)/);
+    expect(html).toContain("pb-36");
   });
 
   it("renders today/tomorrow toggle", () => {
