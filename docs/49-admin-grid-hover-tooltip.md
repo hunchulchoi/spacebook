@@ -1,0 +1,51 @@
+# 49. 어드민 타임그리드 — 셀 hover 툴팁
+
+## 배경
+
+> "time grid에 hover했을때 내용 보여줘"
+
+실시간 타임그리드(`/admin/grid`)의 셀은 30분 단위 · 높이 40px이라
+예약 셀에 "N명" 정도만 표시된다. 예약자·시간대·금액을 보려면 셀을 클릭해
+상세 드로어를 열어야 했다. hover(또는 키보드 포커)만으로 내용을 미리
+볼 수 있게 툴팁을 추가했다.
+
+## 변경
+
+`components/admin-day-grid.tsx`
+
+- `tip` state 추가: `{ cell, roomName, x, top, bottom }` — hover/포커 중인
+  셀의 정보와 앵커 좌표.
+- `anchorTip()`: `getBoundingClientRect()`로 셀 위치를 잡고 툴팁을
+  **fixed 포지셔닝**으로 렌더. 그리드가 `overflow-x-auto` 컨테이너라
+  셀 안에 absolute로 넣는 CSS 툴팁은 첫/마지막 행에서 잘리기 때문.
+- 셀 버튼 핸들러:
+  - `onPointerEnter` — 드래그 중이 아니면 툴팁 앵커. 드래그 중이면
+    기존처럼 `hoverMs`(고스트 프리뷰)만 갱신하고 툴팁은 건너뜀.
+  - `onPointerLeave` / `onBlur` / `onClick` — 툴팁 해제.
+  - `onFocus` — 키보드 탐색(그리드 roving focus)에서도 동일하게 표시.
+- 그리드 래퍼 `onScroll` — 가로 스크롤 시 툴팁 해제(좌표 어긋남 방지).
+- 드래그 시작(6px threshold 통과) 시 `setTip(null)` — 드래그 프리뷰와
+  툴팁이 겹치지 않게 함. 렌더 조건도 `tip && !drag`.
+
+### 툴팁 내용
+
+| 셀 상태 | 표시 |
+|---|---|
+| confirmed / in_use | 룸명·상태 / 예약 시간대 / 예약자·인원·금액 |
+| blocked | 룸명·차단됨 / 시간대 / 차단 사유(없으면 "운영 차단") |
+| buffer | 룸명·청소 버퍼 / 시간대 / "직전 예약 청소 시간" |
+| available / closed | 룸명·상태 / 셀 시간대 |
+
+- 위치: 셀 위쪽(`top > 110px`일 때), 뷰포트 상단에 가까우면 아래쪽으로
+  플립. 좌우는 ±100px로 클램프해 화면 밖으로 나가지 않게 함.
+- `pointer-events-none` — 툴팁이 드래그/클릭을 가로채지 않음.
+- `role="tooltip"`, 테마 토큰(`bg-surface`, `border-border`,
+  `shadow-modal` 등)만 사용.
+
+## 테스트
+
+`tests/admin-grid-interaction.test.tsx`에 3건 추가:
+
+1. 예약 셀 hover → 툴팁에 룸명·시간대·예약자·인원·금액, leave 시 해제
+2. 빈 셀 hover → 룸명·셀 시간대·"예약 가능"
+3. 드래그 진행 중 pointerEnter → 툴팁 미표시
