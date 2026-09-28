@@ -37,6 +37,7 @@ export default async function AdminBookingsPage({
       status: filters.status,
       from: filters.from,
       to: filters.to,
+      q: filters.q,
       page: page > 1 ? String(page) : undefined,
       ...over,
     };
@@ -125,6 +126,7 @@ export default async function AdminBookingsPage({
         {filters.status && (
           <input type="hidden" name="status" value={filters.status} />
         )}
+        {filters.q && <input type="hidden" name="q" value={filters.q} />}
         <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
           시작일
           <input
@@ -160,6 +162,15 @@ export default async function AdminBookingsPage({
       </form>
 
       <AdminBookingsTable
+        search={{
+          q: filters.q,
+          params: {
+            branch: filters.branchId,
+            status: filters.status,
+            from: filters.from,
+            to: filters.to,
+          },
+        }}
         rows={rows.map((r) => ({
           id: r.id,
           roomName: r.roomName,

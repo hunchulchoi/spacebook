@@ -13,6 +13,7 @@ import {
   bookingsToCsv,
   csvFilename,
   fetchBookingRows,
+  ilikePattern,
   type BookingRow,
 } from "@/lib/admin-bookings";
 import { AdminBookingsTable } from "@/components/admin-bookings-table";
@@ -54,6 +55,26 @@ describe("parseBookingFilters", () => {
     expect(
       parseBookingFilters({ branch: "not-a-uuid" }).branchId,
     ).toBeUndefined();
+  });
+
+  it("accepts a trimmed q, rejects blank/array/oversized", () => {
+    expect(parseBookingFilters({ q: "  김예약 " }).q).toBe("김예약");
+    expect(parseBookingFilters({ q: "" }).q).toBeUndefined();
+    expect(parseBookingFilters({ q: "   " }).q).toBeUndefined();
+    expect(parseBookingFilters({ q: ["a", "b"] }).q).toBeUndefined();
+    expect(parseBookingFilters({ q: "x".repeat(101) }).q).toBeUndefined();
+  });
+});
+
+describe("ilikePattern", () => {
+  it("wraps the term in % wildcards", () => {
+    expect(ilikePattern("abc")).toBe("%abc%");
+  });
+
+  it("escapes LIKE wildcards and the escape char so they stay literal", () => {
+    expect(ilikePattern("100%")).toBe("%100\\%%");
+    expect(ilikePattern("a_b")).toBe("%a\\_b%");
+    expect(ilikePattern("c\\d")).toBe("%c\\\\d%");
   });
 });
 
@@ -232,6 +253,48 @@ describe("AdminBookingsTable", () => {
     expect(empty).toContain("조건에 맞는 예약이 없습니다");
   });
 
+  it("renders a search toolbar that preserves active filters", () => {
+    const withSearch = renderToStaticMarkup(
+      createElement(AdminBookingsTable, {
+        rows: [],
+        search: {
+          q: "김예약",
+          params: { branch: UUID, status: "confirmed", from: undefined },
+        },
+      }),
+    );
+    // server-side GET form back to the list page
+    expect(withSearch).toContain('action="/admin/bookings"');
+    expect(withSearch).toContain('name="q"');
+    expect(withSearch).toContain('value="김예약"');
+    // current filters ride along as hidden inputs
+    expect(withSearch).toContain(`value="${UUID}"`);
+    expect(withSearch).toContain('name="status"');
+    // clearing the search keeps the other filters
+    expect(withSearch).toContain("검색 해제");
+  });
+
+  it("hides the clear-search link when no q is active", () => {
+    const bare = renderToStaticMarkup(
+      createElement(AdminBookingsTable, {
+        rows: [],
+        search: { params: {} },
+      }),
+    );
+    expect(bare).toContain('name="q"');
+    expect(bare).not.toContain("검색 해제");
+  });
+
+  it("escapes the current q inside the markup", () => {
+    const evil = renderToStaticMarkup(
+      createElement(AdminBookingsTable, {
+        rows: [],
+        search: { q: '<img onerror="x">', params: {} },
+      }),
+    );
+    expect(evil).not.toContain('<img onerror="x">');
+  });
+
   it("no raw palette classes, no native dialogs", () => {
     expect(html).not.toMatch(
       /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,
@@ -337,6 +400,51 @@ run("fetchBookingRows (DB)", () => {
     const rows = await fetchBookingRows(db, { branchId, status: "blocked" });
     expect(rows.length).toBe(1);
     expect(rows[0].guestName).toBeNull();
+  });
+
+  it("q searches guest / room / branch names", async () => {
+    const byGuest = await fetchBookingRows(db, { branchId, q: "김예약" });
+    expect(byGuest.length).toBe(4);
+    expect(byGuest.every((r) => r.guestName === "김예약")).toBe(true);
+
+    const byRoom = await fetchBookingRows(db, { branchId, q: "room-m5" });
+    expect(byRoom.length).toBe(5);
+
+    const byBranch = await fetchBookingRows(db, { q: "test-branch-m5" });
+    expect(byBranch.length).toBe(5);
+
+    const noHit = await fetchBookingRows(db, { branchId, q: "없는예약" });
+    expect(noHit.length).toBe(0);
+  });
+
+  it("q matches a booking-id prefix (the 8-char id shown in the grid)", async () => {
+    const [first] = await fetchBookingRows(db, {
+      branchId,
+      status: "blocked",
+    });
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      q: first.id.slice(0, 8),
+    });
+    expect(rows.some((r) => r.id === first.id)).toBe(true);
+  });
+
+  it("q treats LIKE wildcards as literals, not patterns", async () => {
+    // a bare % would match every row if it weren't escaped
+    const pct = await fetchBookingRows(db, { branchId, q: "%" });
+    expect(pct.length).toBe(0);
+    const under = await fetchBookingRows(db, { branchId, q: "_" });
+    expect(under.length).toBe(0);
+  });
+
+  it("q composes with the other filters", async () => {
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      status: "cancelled",
+      q: "김예약",
+    });
+    expect(rows.length).toBe(1);
+    expect(rows[0].status).toBe("cancelled");
   });
 
   it("paginates deterministically — no overlap, no drops", async () => {

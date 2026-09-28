@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lt, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
 
@@ -20,6 +20,8 @@ export interface BookingFilters {
   /** inclusive KST dates, YYYY-MM-DD */
   from?: string;
   to?: string;
+  /** free-text search: guest / room / branch name or booking-id prefix */
+  q?: string;
 }
 
 import { BOOKING_STATUS_LABEL, formatKst } from "@/lib/booking-labels";
@@ -35,6 +37,15 @@ const DAY = 24 * 3600_000;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const Q_MAX_LEN = 100;
+
+/**
+ * `%term%` ILIKE pattern with `\`, `%`, `_` escaped so user input
+ * stays literal under Postgres' default backslash escape.
+ */
+export function ilikePattern(term: string): string {
+  return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
 
 /** UTC ms of KST midnight for a YYYY-MM-DD string (validated input). */
 export function kstDayStartMs(ymd: string): number {
@@ -67,6 +78,7 @@ export function parseBookingFilters(
 
   const status = first(sp.status);
   const branch = first(sp.branch);
+  const q = first(sp.q)?.trim();
   let from = first(sp.from);
   let to = first(sp.to);
 
@@ -81,6 +93,7 @@ export function parseBookingFilters(
       : undefined,
     from,
     to,
+    q: q && q.length <= Q_MAX_LEN ? q : undefined,
   };
 }
 
@@ -114,6 +127,19 @@ export async function fetchBookingRows(
         schema.slotBookings.startAt,
         new Date(kstDayStartMs(filters.to) + DAY),
       ),
+    );
+  }
+  // Any-column match: the id cast lets admins paste the 8-char prefix
+  // the grid displays. `%`/`_` in q are literal (see ilikePattern).
+  if (filters.q) {
+    const p = ilikePattern(filters.q);
+    where.push(
+      or(
+        ilike(schema.rooms.name, p),
+        ilike(schema.branches.name, p),
+        ilike(schema.customers.name, p),
+        sql`${schema.slotBookings.id}::text ilike ${p}`,
+      )!,
     );
   }
 

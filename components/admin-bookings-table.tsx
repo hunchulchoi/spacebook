@@ -9,7 +9,7 @@ import {
   useReactTable,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import type { BookingStatus } from "@/db/schema";
 import { BOOKING_STATUS_LABEL } from "@/lib/booking-labels";
 import { formatBranchKoreanName } from "@/lib/branches";
@@ -90,7 +90,23 @@ const columns = [
   }),
 ];
 
-export function AdminBookingsTable({ rows }: { rows: AdminBookingRow[] }) {
+/**
+ * Server-side search state — when provided, the grid header shows a
+ * GET form that re-queries /admin/bookings carrying every active
+ * filter along as hidden inputs (so searching never drops them).
+ */
+export interface AdminBookingsSearch {
+  q?: string;
+  params?: Record<string, string | undefined>;
+}
+
+export function AdminBookingsTable({
+  rows,
+  search,
+}: {
+  rows: AdminBookingRow[];
+  search?: AdminBookingsSearch;
+}) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const table = useReactTable({
     data: rows,
@@ -101,8 +117,57 @@ export function AdminBookingsTable({ rows }: { rows: AdminBookingRow[] }) {
     getSortedRowModel: getSortedRowModel(),
   });
 
+  const clearHref = (() => {
+    if (!search?.q) return "";
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(search.params ?? {})) {
+      if (v) p.set(k, v);
+    }
+    const s = p.toString();
+    return `/admin/bookings${s ? `?${s}` : ""}`;
+  })();
+
   return (
     <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
+      {search && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
+          <form
+            method="get"
+            action="/admin/bookings"
+            role="search"
+            className="flex items-center gap-2"
+          >
+            {Object.entries(search.params ?? {}).map(([k, v]) =>
+              v ? (
+                <input key={k} type="hidden" name={k} value={v} />
+              ) : null,
+            )}
+            <input
+              type="search"
+              name="q"
+              defaultValue={search.q}
+              placeholder="예약자 · 룸 · 지점 · 예약 ID 검색"
+              aria-label="예약 검색"
+              className="w-64 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] text-ink placeholder:text-muted"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-canvas"
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden />
+              검색
+            </button>
+          </form>
+          {search.q && (
+            <a
+              href={clearHref}
+              className="rounded-control px-2 py-1.5 text-[13px] text-muted hover:text-ink"
+            >
+              검색 해제
+            </a>
+          )}
+        </div>
+      )}
       <table className="w-full border-collapse">
         <caption className="sr-only">예약 목록 테이블</caption>
         <thead>
