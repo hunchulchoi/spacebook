@@ -15,7 +15,6 @@ export default defineConfig({
     include: ["tests/**/*.test.{ts,tsx}"],
     testTimeout: 20000,
     globalSetup: "tests/global-setup.ts",
-    // DB tests run inside an isolated schema — never the shared dev data
-    env: { SPACEBOOK_DB_SCHEMA: "spacebook_test" },
+    setupFiles: ["tests/env-setup.ts"],
   },
 });

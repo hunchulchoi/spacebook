@@ -216,8 +216,11 @@ export function KakaoBranchMap({
     if (!kakao?.maps || !map || branches.length <= 1) return false;
 
     const bounds = new kakao.maps.LatLngBounds();
-    branches.forEach((branch) => {
-      const coords = getBranchCoordinates(branch);
+    // fit the *spread* marker positions — raw coords would leave fanned
+    // markers outside the viewport (they shift up to ~1km)
+    spreadOverlappingCoords(
+      branches.map((b) => getBranchCoordinates(b)),
+    ).forEach((coords) => {
       bounds.extend(new kakao.maps.LatLng(coords.lat, coords.lng));
     });
     // Padding leaves room for the pill overlays lifted by yAnchor
@@ -246,9 +249,20 @@ export function KakaoBranchMap({
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
     if (!sdkLoaded || !mapContainerRef.current || !kakao?.maps) return;
 
-    const coords = activeBranch
-      ? getBranchCoordinates(activeBranch)
-      : SEOUL_CENTER_COORDINATES;
+    // Render accessible, XSS-safe CustomOverlay markers for each branch.
+    // Pins closer than ~1.4km (강남/역삼, plus identical fallback coords)
+    // collide at the fit-all zoom — fan close clusters apart (issue #55).
+    const adjusted = spreadOverlappingCoords(
+      branches.map((b) => getBranchCoordinates(b)),
+    );
+
+    // pan/zoom targets the *displayed* (spread) position — the raw pin
+    // and the visible pill are ~1km apart inside a cluster
+    const activeIdx = activeBranch
+      ? branches.findIndex((b) => b.id === activeBranch.id)
+      : -1;
+    const coords =
+      activeIdx >= 0 ? adjusted[activeIdx] : SEOUL_CENTER_COORDINATES;
 
     const center = new kakao.maps.LatLng(coords.lat, coords.lng);
 
@@ -269,13 +283,6 @@ export function KakaoBranchMap({
     // Clear existing markers
     markersRef.current.forEach((marker) => marker.setMap(null));
     markersRef.current = [];
-
-    // Render accessible, XSS-safe CustomOverlay markers for each branch.
-    // Pins closer than ~1.4km (강남/역삼, plus identical fallback coords)
-    // collide at the fit-all zoom — fan close clusters apart (issue #55).
-    const adjusted = spreadOverlappingCoords(
-      branches.map((b) => getBranchCoordinates(b)),
-    );
     branches.forEach((branch, idx) => {
       const bCoords = adjusted[idx];
       const position = new kakao.maps.LatLng(bCoords.lat, bCoords.lng);

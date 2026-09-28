@@ -248,32 +248,49 @@ export function spreadOverlappingCoords(
 
   const out = coords.map((c) => ({ lat: c.lat, lng: c.lng }));
   for (const members of groups.values()) {
-    if (members.length < 2) continue;
-    const cy =
-      members.reduce((s, i) => s + coords[i].lat, 0) / members.length;
-    const cx =
-      members.reduce((s, i) => s + coords[i].lng, 0) / members.length;
-    // order by bearing from the centroid so the fan preserves the
-    // cluster's real geography — identical points all sort to 0 and keep
-    // input order (still evenly spread)
-    const sorted = [...members].sort(
-      (a, b) =>
-        Math.atan2(
-          (coords[a].lat - cy) * KM_PER_LAT,
-          (coords[a].lng - cx) * KM_PER_LNG,
-        ) -
-        Math.atan2(
-          (coords[b].lat - cy) * KM_PER_LAT,
-          (coords[b].lng - cx) * KM_PER_LNG,
-        ),
+    const k = members.length;
+    if (k < 2) continue;
+    const cy = members.reduce((s, i) => s + coords[i].lat, 0) / k;
+    const cx = members.reduce((s, i) => s + coords[i].lng, 0) / k;
+    const bearing = (i: number) =>
+      Math.atan2(
+        (coords[i].lat - cy) * KM_PER_LAT,
+        (coords[i].lng - cx) * KM_PER_LNG,
+      );
+    // adjacent members on a circle need a chord >= thresholdKm:
+    // chord = 2r·sin(π/k) — grow the radius for bigger clusters
+    const radius = Math.max(
+      radiusKm,
+      thresholdKm / 2 / Math.sin(Math.PI / k),
     );
-    sorted.forEach((mi, k) => {
-      const angle = (2 * Math.PI * k) / sorted.length - Math.PI / 2;
-      out[mi] = {
-        lat: cy + (Math.sin(angle) * radiusKm) / KM_PER_LAT,
-        lng: cx + (Math.cos(angle) * radiusKm) / KM_PER_LNG,
+    const place = (i: number, angle: number) => {
+      out[i] = {
+        lat: cy + (Math.sin(angle) * radius) / KM_PER_LAT,
+        lng: cx + (Math.cos(angle) * radius) / KM_PER_LNG,
       };
-    });
+    };
+    if (k === 2) {
+      // a pair's members always bear oppositely from the centroid —
+      // push each along its own bearing so the fan preserves the real
+      // axis (강남↔역삼 stays east-west, not redrawn north-south)
+      members.forEach((mi) => place(mi, bearing(mi)));
+      // identical coordinates share a bearing — take the axis between
+      // the raw points instead
+      if (coords[members[0]].lat === cy && coords[members[0]].lng === cx) {
+        const axis = Math.atan2(
+          (coords[members[1]].lat - coords[members[0]].lat) * KM_PER_LAT,
+          (coords[members[1]].lng - coords[members[0]].lng) * KM_PER_LNG,
+        );
+        place(members[0], Number.isNaN(axis) ? -Math.PI / 2 : axis + Math.PI);
+        place(members[1], Number.isNaN(axis) ? Math.PI / 2 : axis);
+      }
+      continue;
+    }
+    // k>2: fan evenly around the centroid in bearing order, starting at
+    // the first member's real bearing to keep distortion minimal
+    const sorted = [...members].sort((a, b) => bearing(a) - bearing(b));
+    const start = bearing(sorted[0]);
+    sorted.forEach((mi, j) => place(mi, start + (2 * Math.PI * j) / k));
   }
   return out;
 }

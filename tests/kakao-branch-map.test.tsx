@@ -47,7 +47,10 @@ describe("KakaoBranchMap", () => {
     );
 
     expect(screen.getByTestId("kakao-branch-map")).toBeDefined();
-    expect(screen.getByText("지도로 지점 찾기")).toBeDefined();
+    const title = screen.getByText("지도로 지점 찾기");
+    expect(title).toBeDefined();
+    // word-level wrap only — the last char must not split off (issue #55)
+    expect(title.className).toContain("break-keep");
 
     // Check all Korean branch names are rendered inside branch pins
     const gangnamPin = screen.getByTestId("branch-pin-b-gangnam");
