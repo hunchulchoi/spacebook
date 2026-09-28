@@ -117,8 +117,8 @@ describe("AdminBookingsTable — tanstack grid", () => {
     const trs = document.querySelectorAll("tbody tr");
     expect(trs.length).toBe(3);
     for (const tr of trs) {
-      expect(tr.className).toContain("hover:");
-      expect(tr.className).toMatch(/even:bg-/);
+      expect(tr.className).toContain("even:bg-canvas");
+      expect(tr.className).toContain("hover:bg-accent-soft");
     }
   });
 
@@ -159,6 +159,8 @@ describe("AdminBookingsTable — tanstack grid", () => {
         rows: ROWS,
         controls: {
           q: "김",
+          sort: "amount",
+          dir: "desc",
           params: { from: "2030-01-01", to: "2030-01-31", status: "confirmed" },
         },
       }),
@@ -169,6 +171,34 @@ describe("AdminBookingsTable — tanstack grid", () => {
     expect(href).not.toContain("to=");
     expect(href).toContain("q=%EA%B9%80");
     expect(href).toContain("status=confirmed");
+    expect(href).toContain("sort=amount");
+    expect(href).toContain("dir=desc");
+    expect(href).not.toContain("page=");
+  });
+
+  it("uncontrolled inputs remount when filters change (soft nav)", () => {
+    const { rerender } = render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: { q: "김", params: { from: "2030-01-01" } },
+      }),
+    );
+    const before = screen.getByRole("search");
+    expect(
+      before.querySelector('input[name="from"]')!.getAttribute("value"),
+    ).toBe("2030-01-01");
+
+    rerender(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: { params: {} }, // 날짜 초기화 soft nav
+      }),
+    );
+    const after = screen.getByRole("search");
+    expect(after).not.toBe(before);
+    expect(
+      after.querySelector<HTMLInputElement>('input[name="from"]')!.value,
+    ).toBe("");
   });
 
   it("keeps headers plain when no controls are provided", () => {

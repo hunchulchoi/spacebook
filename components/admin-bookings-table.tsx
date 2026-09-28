@@ -159,7 +159,11 @@ export function AdminBookingsTable({
     <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
       {controls && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
+          {/* key remounts the form when filters change — uncontrolled
+              inputs would otherwise keep stale values after a soft
+              navigation like 검색/날짜 초기화 */}
           <form
+            key={`${controls.q ?? ""}|${controls.params?.from ?? ""}|${controls.params?.to ?? ""}`}
             method="get"
             action="/admin/bookings"
             role="search"
@@ -301,7 +305,7 @@ export function AdminBookingsTable({
           {table.getRowModel().rows.map((r) => (
             <tr
               key={r.id}
-              className="border-b border-border last:border-0 even:bg-canvas/50 hover:bg-canvas"
+              className="border-b border-border last:border-0 even:bg-canvas hover:bg-accent-soft"
             >
               {r.getVisibleCells().map((c) => {
                 const right =
