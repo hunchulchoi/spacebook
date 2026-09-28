@@ -183,6 +183,33 @@ describe("BranchExplorer — SPA branch switching", () => {
     vi.unstubAllGlobals();
   });
 
+  it("opens the room drawer for a ?room deep link in the all view", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ dayStarts: ["2030-01-01T00:00:00Z"], bookings: [] }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    render(
+      <BranchExplorer
+        branches={BRANCHES}
+        roomsByBranch={ROOMS}
+        initialBranchId="all"
+        initialRoomId="r-j1"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/rooms/r-j1/availability"),
+        expect.anything(),
+      ),
+    );
+    vi.unstubAllGlobals();
+  });
+
   it("opens the room drawer for a valid ?room deep link on the initial branch", async () => {
     const fetchSpy = vi.fn().mockResolvedValue(
       new Response(

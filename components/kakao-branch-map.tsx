@@ -19,7 +19,8 @@ export interface BranchMapItem {
 
 export interface KakaoBranchMapProps {
   branches: BranchMapItem[];
-  selectedBranchId?: string;
+  /** undefined → first branch; null → explicitly no selection (all view) */
+  selectedBranchId?: string | null;
   onSelectBranch?: (branchId: string) => void;
   kakaoJsKey?: string;
   className?: string;
@@ -108,8 +109,12 @@ export function KakaoBranchMap({
   const markersRef = useRef<KakaoOverlayInstance[]>([]);
   const containerId = useId();
 
+  // null = explicit "no branch selected" (all-branches view); undefined
+  // falls back to the first branch for standalone usages
   const activeBranch =
-    branches.find((b) => b.id === selectedBranchId) ?? branches[0];
+    selectedBranchId === null
+      ? undefined
+      : (branches.find((b) => b.id === selectedBranchId) ?? branches[0]);
   const activeKoreanName = activeBranch
     ? formatBranchKoreanName(activeBranch.name)
     : "";

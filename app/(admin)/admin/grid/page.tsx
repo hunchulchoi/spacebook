@@ -29,16 +29,7 @@ export default async function AdminGridPage({
   const db = createDb();
 
   const branches = await db.select().from(schema.branches);
-  // 전체지점 is the default — a branch param must match a real id to
-  // narrow the grid; anything else falls back to all branches
-  const branchId =
-    typeof sp.branch === "string" &&
-    branches.some((b) => b.id === sp.branch)
-      ? sp.branch
-      : null;
-  const allBranches = branchId === null;
-  const branch = branches.find((b) => b.id === branchId);
-  if (!allBranches && !branch) {
+  if (branches.length === 0) {
     return (
       <div className="rounded-card border border-border bg-surface p-6">
         <h1 className="text-[22px] font-semibold text-ink">
@@ -48,6 +39,15 @@ export default async function AdminGridPage({
       </div>
     );
   }
+  // 전체지점 is the default — a branch param must match a real id to
+  // narrow the grid; anything else falls back to all branches
+  const branchId =
+    typeof sp.branch === "string" &&
+    branches.some((b) => b.id === sp.branch)
+      ? sp.branch
+      : null;
+  const allBranches = branchId === null;
+  const branch = branches.find((b) => b.id === branchId);
 
   const dayOffset = Number.isInteger(Number(sp.day)) ? Number(sp.day) : 0;
   const dayStart = kstDayStart(dayOffset);

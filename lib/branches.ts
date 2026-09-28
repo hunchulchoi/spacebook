@@ -151,7 +151,8 @@ export function findBranchBySlug<T extends { name: string }>(
 export function assignBranchSlugs<T extends { id: string; name: string }>(
   branches: T[],
 ): Map<string, string> {
-  const used = new Set<string>();
+  // "all" is reserved for the 전체 지점 view (/branch/all)
+  const used = new Set<string>(["all"]);
   const map = new Map<string, string>();
   for (const b of branches) {
     const formatted = formatBranchKoreanName(b.name).trim();

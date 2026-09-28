@@ -32,6 +32,7 @@ export default async function BookPage({
 
   // Legacy entry point: /book?branch=<id|slug|name> → /branch/<slug>
   let branch: (typeof branches)[number] | undefined;
+  let branchIsAll = false;
   if (branchParam) {
     let decoded = branchParam;
     try {
@@ -40,21 +41,23 @@ export default async function BookPage({
       // keep raw value
     }
     const target = decoded.trim().toLowerCase();
-    // same resolution order as /branch/[slug]: assigned slug wins,
-    // then the name aliases — only then is the value "unknown"
-    branch =
-      branches.find((b) => b.id === branchParam) ??
-      branches.find((b) => slugById(b.id).toLowerCase() === target) ??
-      findBranchBySlug(branches, decoded);
-  } else {
-    // no preference → 전체 지점 뷰 (/branch/all)
-    branch = undefined;
+    // "all" is the 전체 지점 sentinel — resolve to the all view, not a picker
+    if (target === "all") {
+      branchIsAll = true;
+    } else {
+      // same resolution order as /branch/[slug]: assigned slug wins,
+      // then the name aliases — only then is the value "unknown"
+      branch =
+        branches.find((b) => b.id === branchParam) ??
+        branches.find((b) => slugById(b.id).toLowerCase() === target) ??
+        findBranchBySlug(branches, decoded);
+    }
   }
 
   // An explicit branch value that resolves to nothing must not silently
   // fall back to the first branch — show the picker so a stale or bogus
   // deep link can't start a booking at the wrong site.
-  if (branchParam && !branch) {
+  if (branchParam && !branch && !branchIsAll) {
     // keep ?room only on the link for the branch that actually owns it
     const [roomRow] = roomParam
       ? await db

@@ -76,6 +76,18 @@ describe("KakaoBranchMap", () => {
     expect(screen.getByText("선택된 지점: 강남점")).toBeDefined();
   });
 
+  it("selectedBranchId={null} shows no selected branch (all-branches view)", () => {
+    render(
+      <KakaoBranchMap branches={MOCK_BRANCHES} selectedBranchId={null} />,
+    );
+    expect(screen.queryByText(/선택된 지점:/)).toBeNull();
+    for (const b of MOCK_BRANCHES) {
+      expect(
+        screen.getByTestId(`branch-pin-${b.id}`).getAttribute("aria-current"),
+      ).not.toBe("true");
+    }
+  });
+
   it("header buttons don't break vertically on narrow screens (issue #48)", () => {
     render(<KakaoBranchMap branches={MOCK_BRANCHES} />);
     for (const name of ["전체지점", "지도 접기"]) {

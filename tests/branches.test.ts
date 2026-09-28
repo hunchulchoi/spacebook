@@ -182,6 +182,15 @@ describe("branches helper", () => {
       expect(slugB).toBe("강남점");
     });
 
+    it("reserves 'all' for the 전체 지점 view — a branch named 'all' gets a different slug", () => {
+      const map = assignBranchSlugs([
+        { id: "aaaaaaaa-1111", name: "all" },
+        { id: "bbbbbbbb-2222", name: "강남점" },
+      ]);
+      expect(map.get("aaaaaaaa-1111")).not.toBe("all");
+      expect(map.get("aaaaaaaa-1111")).toBe("all~aaaaaaaa");
+    });
+
     it("disambiguates identical names through formatted then id-suffixed slugs", () => {
       const map = assignBranchSlugs([
         { id: "aaaaaaaa-1111", name: "강남점" },

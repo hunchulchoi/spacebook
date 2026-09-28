@@ -58,17 +58,15 @@ export function BranchExplorer({
   // dropping any stale ?room= param that belongs to the previous branch.
   const handleSelect = useCallback(
     (branchId: string) => {
+      const target = branches.find((b) => b.id === branchId);
+      if (branchId !== "all" && !target) return; // unknown id — no state/URL drift
       setInteracted(true);
       setSelectedId(branchId);
       if (typeof window === "undefined") return;
-      const target = branches.find((b) => b.id === branchId);
-      const url =
-        branchId === "all"
-          ? "/branch/all"
-          : target
-            ? `/branch/${encodeURIComponent(target.slug)}`
-            : null;
-      if (url && window.location.pathname !== url) {
+      const url = target
+        ? `/branch/${encodeURIComponent(target.slug)}`
+        : "/branch/all";
+      if (window.location.pathname !== url) {
         window.history.pushState(null, "", url);
       }
     },
@@ -121,7 +119,7 @@ export function BranchExplorer({
       {branches.length > 0 && (
         <KakaoBranchMap
           branches={branches}
-          selectedBranchId={branch?.id}
+          selectedBranchId={isAll ? null : branch?.id}
           onSelectBranch={handleSelect}
           kakaoJsKey={kakaoJsKey}
         />

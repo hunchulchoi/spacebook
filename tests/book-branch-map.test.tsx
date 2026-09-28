@@ -74,7 +74,7 @@ describe("/book redirect to /branch/[slug]", () => {
     }
   });
 
-  it("redirects /book to a branch slug page", async () => {
+  it("redirects /book to the all-branches view", async () => {
     let digest = "";
     try {
       await BookPage({ searchParams: Promise.resolve({}) });
@@ -82,7 +82,46 @@ describe("/book redirect to /branch/[slug]", () => {
       digest = (e as { digest?: string }).digest ?? "";
     }
     expect(digest).toMatch(/NEXT_REDIRECT/);
-    expect(digest).toContain("/branch/");
+    expect(digest).toContain("/branch/all");
+  });
+
+  it("accepts ?branch=all as the all-branches view", async () => {
+    let digest = "";
+    try {
+      await BookPage({ searchParams: Promise.resolve({ branch: "all" }) });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toMatch(/NEXT_REDIRECT/);
+    expect(digest).toContain("/branch/all");
+  });
+
+  it("bare /book?room=<real> goes to /branch/all with the room kept", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({ room: roomBId }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toContain("/branch/all");
+    expect(digest).toContain(`room=${roomBId}`);
+  });
+
+  it("bare /book?room=<bogus> drops the room and goes to /branch/all", async () => {
+    let digest = "";
+    try {
+      await BookPage({
+        searchParams: Promise.resolve({
+          room: "00000000-0000-0000-0000-000000000000",
+        }),
+      });
+    } catch (e) {
+      digest = (e as { digest?: string }).digest ?? "";
+    }
+    expect(digest).toContain("/branch/all");
+    expect(digest).not.toContain("room=");
   });
 
   it("maps the legacy ?branch=<id> query to the branch slug and keeps ?room", async () => {
@@ -124,9 +163,8 @@ describe("/book redirect to /branch/[slug]", () => {
     } catch (e) {
       digest = (e as { digest?: string }).digest ?? "";
     }
-    // falls back to the first branch, as bare /book does
     expect(digest).toMatch(/NEXT_REDIRECT/);
-    expect(digest).toContain("/branch/");
+    expect(digest).toContain("/branch/all");
   });
 
   it("accepts a branch slug in ?branch, not only ids", async () => {

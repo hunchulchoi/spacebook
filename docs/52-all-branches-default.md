@@ -9,7 +9,8 @@
   - `selectedId`에 `"all"` 센티넬 추가 — `initialBranchId`가 없으면 전체.
   - 칩 행 맨 앞에 **전체** 칩 (`data-testid="branch-chip-all"`).
   - 전체 모드: `rooms = branches.flatMap(roomsByBranch)` — 모든 지점 룸.
-  - 지도 `selectedBranchId`는 `undefined` — 어떤 마커도 선택 상태가 아님.
+  - 지도 `selectedBranchId`는 `null` — 명시적 "선택 없음"(`undefined`는
+    첫 지점 폴백 유지, 기존 단독 사용처 호환).
   - 부제: "전체 지점의 룸을 선택하세요."
   - URL: 전체 선택 시 `/branch/all` pushState, popstate에서도 복원.
 - `components/room-card.tsx` — `RoomCardData.branchName?` 추가.
