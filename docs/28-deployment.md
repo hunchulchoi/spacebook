@@ -1,16 +1,20 @@
 # 배포 — Portainer GitOps (webhook 기반)
 
-## 실제 동작 (2026-09-23 검증)
+## 실제 동작 (2026-09-28 갱신)
 
 Portainer 스택 `spacebook` (id 15) 설정:
 
 - **Repository reference: `refs/heads/main`** — 태그가 아니라 main 브랜치를 추적
-- **Auto-update: webhook** (폴링 없음) — Forgejo repo webhook이
-  Portainer 스택 webhook (`/api/stacks/webhooks/<uuid>`) 을 push 이벤트로 호출
-- 커밋 해시가 바뀌지 않으면 Portainer가 재배포를 스킵한다
-  (같은 커밋에 태그만 추가 → hash 동일 → 아무 일도 안 일어남)
+- **Auto-update: webhook + `ForceUpdate=true` + `ForcePullImage=true`**
+  (2026-09-28 변경) — Forgejo repo webhook (id 8, push, `refs/tags/v*` 필터)이
+  Portainer 스택 webhook (`/api/stacks/webhooks/<uuid>`) 을 호출하면
+  커밋 해시가 같아도 무조건 pull + build + 재배포한다.
+- 이전에는 `ForceUpdate=false`라 커밋 해시가 바뀌지 않으면 재배포를
+  스킵했다 (같은 커밋에 태그만 추가 → hash 동일 → 아무 일도 안 일어남).
+  그래서 태그 push가 "됐다 안됐다"로 보였던 것.
 
-즉 배포 트리거는 **main에 새 커밋 push**다. 태그는 배포 단위 표시용 마커.
+즉 배포 트리거는 **`v*` 태그 push**다. 배포 대상은 항상 main HEAD이므로
+커밋 push 후 태그를 붙이는 순서가 표준 절차다.
 
 ### Forgejo webhook 설정 이력
 
@@ -29,12 +33,13 @@ Recent Deliveries에서 실패 사유를 확인할 것.
 ## 릴리스 절차
 
 ```bash
-git push origin main                  # main에 새 커밋 → (webhook 설정 시) 자동 재배포
-git tag v0.x.y && git push origin v0.x.y   # 태그는 배포 단위 표시용 마커
+git push origin main                  # main에 새 커밋 (이것만으론 배포 안 됨)
+git tag v0.x.y && git push origin v0.x.y   # ← 리빌드 트리거
 ```
 
-태그는 "어떤 커밋이 배포됐는지" 추적하는 표시다. 실제 배포 대상은 항상
-main HEAD이므로, main push 후 태그를 붙이는 순서가 자연스럽다.
+태그는 "어떤 커밋이 배포됐는지" 추적하는 표시이자 배포 트리거이다. 실제
+배포 대상은 항상 main HEAD이므로, main push 후 태그를 붙이는 순서가
+자연스럽다. `v*`가 아닌 태그는 필터에 걸려 트리거되지 않는다.
 
 ## 수동 재배포
 
