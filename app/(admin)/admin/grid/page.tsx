@@ -29,13 +29,14 @@ export default async function AdminGridPage({
   const db = createDb();
 
   const branches = await db.select().from(schema.branches);
-  const allBranches = sp.branch === "all";
-  const branchId = allBranches
-    ? null
-    : typeof sp.branch === "string" &&
-        branches.some((b) => b.id === sp.branch)
+  // 전체지점 is the default — a branch param must match a real id to
+  // narrow the grid; anything else falls back to all branches
+  const branchId =
+    typeof sp.branch === "string" &&
+    branches.some((b) => b.id === sp.branch)
       ? sp.branch
-      : branches[0]?.id;
+      : null;
+  const allBranches = branchId === null;
   const branch = branches.find((b) => b.id === branchId);
   if (!allBranches && !branch) {
     return (

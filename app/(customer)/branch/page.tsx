@@ -1,19 +1,13 @@
-import { asc } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { createDb, schema } from "@/db";
-import { branchSlug } from "@/lib/branches";
 
 export const dynamic = "force-dynamic";
 
 export default async function BranchIndexPage() {
   const db = createDb();
-  const branches = await db
-    .select()
-    .from(schema.branches)
-    .orderBy(asc(schema.branches.createdAt));
+  const branches = await db.select({ id: schema.branches.id }).from(schema.branches);
 
-  const first = branches[0];
-  if (!first) {
+  if (branches.length === 0) {
     return (
       <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
         등록된 지점이 없습니다.
@@ -21,5 +15,6 @@ export default async function BranchIndexPage() {
     );
   }
 
-  redirect(`/branch/${encodeURIComponent(branchSlug(first.name))}`);
+  // 전체 지점이 기본 뷰 — /book과 동일한 진입점
+  redirect("/branch/all");
 }

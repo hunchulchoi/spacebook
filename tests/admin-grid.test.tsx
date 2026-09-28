@@ -139,6 +139,19 @@ runPage("AdminGridPage 전체지점 (DB)", () => {
     );
   });
 
+  it("defaults to 전체지점 when no branch param is given", async () => {
+    const { default: Page } = await import(
+      "@/app/(admin)/admin/grid/page"
+    );
+    const html = renderToStaticMarkup(
+      await Page({ searchParams: Promise.resolve({}) }),
+    );
+    expect(html).toMatch(
+      /<a[^>]*href="\/admin\/grid\?branch=all[^"]*"[^>]*aria-current="true"/,
+    );
+    expect(html).toContain("branch=all&amp;day=-1");
+  });
+
   it("keeps branch=all through the day prev/next links", async () => {
     const { default: Page } = await import(
       "@/app/(admin)/admin/grid/page"

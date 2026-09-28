@@ -83,6 +83,19 @@ describe("/branch/[slug] page", () => {
     expect(html).not.toContain("스튜디오페이지A");
   });
 
+  it("slug 'all' shows rooms from every branch (전체 default)", async () => {
+    const el = await BranchPage({
+      params: Promise.resolve({ slug: "all" }),
+      searchParams: Promise.resolve({}),
+    });
+    const html = renderToStaticMarkup(el);
+    // room from 페이지검증가 branch is present (페이지검증나 has none)
+    expect(html).toContain("스튜디오페이지A");
+    // explorer mounts in all mode — 전체 chip active
+    expect(html).toContain('data-testid="branch-chip-all"');
+    expect(html).toContain('aria-current="true"');
+  });
+
   it("accepts percent-encoded slugs", async () => {
     const el = await BranchPage({
       params: Promise.resolve({ slug: encodeURIComponent("페이지검증가") }),

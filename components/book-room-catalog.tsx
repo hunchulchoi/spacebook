@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { RoomCard, type RoomAvailability, type RoomCardData } from "@/components/room-card";
 import {
   RoomOffcanvas,
@@ -22,6 +22,8 @@ export interface CatalogRoomItem {
   amenities: string[];
   availability: RoomAvailability;
   bufferMinutes?: number;
+  /** all-branches view — the room's own site name (overrides the group name) */
+  branchName?: string;
   /** preloaded availability from server if available */
   initialAvailability?: RoomAvailabilityInfo;
 }
@@ -166,7 +168,7 @@ export function BookRoomCatalog({
     ? {
         id: selectedRoom.id,
         name: selectedRoom.name,
-        branchName,
+        branchName: selectedRoom.branchName ?? branchName,
         capacity: selectedRoom.capacity,
         sizeM2: selectedRoom.sizeM2,
         hourlyPrice: selectedRoom.hourlyPrice,
@@ -200,6 +202,7 @@ export function BookRoomCatalog({
                 photoUrl: r.photoUrl,
                 amenities: r.amenities,
                 availability: r.availability,
+                branchName: r.branchName,
               }}
               onSelect={handleSelectRoom}
             />

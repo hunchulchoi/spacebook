@@ -15,6 +15,8 @@ export interface RoomCardData {
   photoUrl: string | null;
   amenities: string[];
   availability: RoomAvailability;
+  /** set in the all-branches view so a card says which site it belongs to */
+  branchName?: string;
 }
 
 const BADGE: Record<RoomAvailability, { label: string; cls: string }> = {
@@ -95,9 +97,19 @@ export function RoomCard({
       </div>
       <div className="p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h3 className="break-keep text-[17px] font-semibold text-ink">
-            {room.name}
-          </h3>
+          <div className="min-w-0">
+            {room.branchName && (
+              <p
+                data-testid="branch-label"
+                className="text-[11px] font-medium text-muted"
+              >
+                {room.branchName}
+              </p>
+            )}
+            <h3 className="break-keep text-[17px] font-semibold text-ink">
+              {room.name}
+            </h3>
+          </div>
           <p className="tabular-nums text-[15px] font-medium text-accent">
             {room.hourlyPrice.toLocaleString("ko-KR")}원
             <span className="text-[12px] font-normal text-muted"> /시간</span>

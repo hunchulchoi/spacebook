@@ -67,6 +67,44 @@ function mount(initialBranchId = "b-gangnam") {
 }
 
 describe("BranchExplorer — SPA branch switching", () => {
+  it("defaults to 전체 (all branches) — rooms from every branch (issue: 전체 default)", () => {
+    render(
+      <BranchExplorer
+        branches={BRANCHES}
+        roomsByBranch={ROOMS}
+        kakaoJsKey={undefined}
+      />,
+    );
+    expect(screen.getByText("강남A룸")).toBeDefined();
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+    expect(screen.getByTestId("branch-chip-all").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByText(/전체 지점의 룸을 선택하세요/)).toBeDefined();
+  });
+
+  it("전체 chip switches back to the all-branch view via /branch/all", () => {
+    mount();
+    // on a specific branch first, then back to all
+    fireEvent.click(screen.getByTestId("branch-chip-all"));
+    expect(screen.getByText("강남A룸")).toBeDefined();
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+    expect(decodeURIComponent(window.location.pathname)).toBe("/branch/all");
+  });
+
+  it("restores 전체 on browser back to /branch/all", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("branch-chip-b-jamsil"));
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+    expect(screen.queryByText("강남A룸")).toBeNull();
+
+    window.history.pushState(null, "", "/branch/all");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.getByText("강남A룸")).toBeDefined();
+    expect(screen.getByText("잠실B룸")).toBeDefined();
+  });
+
   it("renders the initially selected branch rooms", () => {
     mount();
     expect(screen.getByText("음악 연습실 예약")).toBeDefined();

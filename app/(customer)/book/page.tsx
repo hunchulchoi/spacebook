@@ -47,7 +47,8 @@ export default async function BookPage({
       branches.find((b) => slugById(b.id).toLowerCase() === target) ??
       findBranchBySlug(branches, decoded);
   } else {
-    branch = branches[0];
+    // no preference → 전체 지점 뷰 (/branch/all)
+    branch = undefined;
   }
 
   // An explicit branch value that resolves to nothing must not silently
@@ -99,12 +100,21 @@ export default async function BookPage({
     );
   }
 
-  // unreachable once branches exist — kept so `branch` narrows for TS
+  // no branch param → 전체 지점 뷰. A ?room= deep link stays only when
+  // the room actually exists (any branch — the all view accepts them).
   if (!branch) {
-    return (
-      <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
-        등록된 지점이 없습니다.
-      </p>
+    let validRoomId: string | undefined;
+    if (roomParam) {
+      const [roomRow] = await db
+        .select({ id: schema.rooms.id })
+        .from(schema.rooms)
+        .where(eq(schema.rooms.id, roomParam));
+      if (roomRow) validRoomId = roomParam;
+    }
+    redirect(
+      validRoomId
+        ? `/branch/all?room=${encodeURIComponent(validRoomId)}`
+        : "/branch/all",
     );
   }
 

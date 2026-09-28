@@ -6,7 +6,11 @@ import {
   type ExplorerBranch,
 } from "@/components/branch-explorer";
 import { type CatalogRoomItem } from "@/components/book-room-catalog";
-import { assignBranchSlugs, findBranchBySlug } from "@/lib/branches";
+import {
+  assignBranchSlugs,
+  findBranchBySlug,
+  formatBranchKoreanName,
+} from "@/lib/branches";
 import { availabilityOf, kstDayStarts } from "@/lib/availability";
 import { remainingFreeRunMs } from "@/lib/room-search";
 
@@ -41,10 +45,13 @@ export default async function BranchPage({
     // keep raw value
   }
   const targetSlug = decodedSlug.trim().toLowerCase();
-  const branch =
-    branches.find((b) => slugById(b.id).toLowerCase() === targetSlug) ??
-    findBranchBySlug(branches, decodedSlug);
-  if (!branch) notFound();
+  // "all" = 전체 지점 뷰 — the default landing from /book
+  const allMode = targetSlug === "all";
+  const branch = allMode
+    ? undefined
+    : (branches.find((b) => slugById(b.id).toLowerCase() === targetSlug) ??
+      findBranchBySlug(branches, decodedSlug));
+  if (!allMode && !branch) notFound();
 
   // Fetch every room + current availability up front so the client explorer
   // can switch branches instantly without a server round-trip (SPA-style).
@@ -86,6 +93,7 @@ export default async function BranchPage({
   const openHoursByBranch = new Map(
     branches.map((b) => [b.id, { open: b.openHour, close: b.closeHour }]),
   );
+  const branchNameById = new Map(branches.map((b) => [b.id, b.name]));
 
   const roomsByBranch: Record<string, CatalogRoomItem[]> = {};
   for (const r of allRooms) {
@@ -103,6 +111,9 @@ export default async function BranchPage({
       photoUrls: r.photoUrls,
       amenities: r.amenities,
       bufferMinutes: r.bufferMinutes,
+      branchName: formatBranchKoreanName(
+        branchNameById.get(r.branchId) ?? "",
+      ),
       availability: availabilityOf(
         dayBookings.filter(
           (b) =>
@@ -147,7 +158,7 @@ export default async function BranchPage({
     <BranchExplorer
       branches={explorerBranches}
       roomsByBranch={roomsByBranch}
-      initialBranchId={branch.id}
+      initialBranchId={allMode ? "all" : branch!.id}
       initialRoomId={roomParam}
       kakaoJsKey={
         process.env.KAKAO_JS_KEY || process.env.NEXT_PUBLIC_KAKAO_JS_KEY

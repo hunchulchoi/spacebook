@@ -31,16 +31,23 @@ export function BranchExplorer({
   initialRoomId,
   kakaoJsKey,
 }: BranchExplorerProps) {
+  // "all" = 전체 지점 — the default when no deep link pins a branch
   const [selectedId, setSelectedId] = useState(
-    () => initialBranchId ?? branches[0]?.id,
+    () => initialBranchId ?? "all",
   );
   // After the user switches branches, ?room= is dropped from the URL and the
   // catalog remounts — never re-seed it with the initial room id.
   const [interacted, setInteracted] = useState(false);
-  const branch =
-    branches.find((b) => b.id === selectedId) ?? branches[0];
+  const isAll = selectedId === "all";
+  const branch = isAll
+    ? undefined
+    : (branches.find((b) => b.id === selectedId) ?? branches[0]);
   const branchKoreanName = branch ? formatBranchKoreanName(branch.name) : "";
-  const rooms = branch ? (roomsByBranch[branch.id] ?? []) : [];
+  const rooms = isAll
+    ? branches.flatMap((b) => roomsByBranch[b.id] ?? [])
+    : branch
+      ? (roomsByBranch[branch.id] ?? [])
+      : [];
   // Only seed the drawer when the room actually belongs to this branch.
   const validInitialRoomId =
     !interacted && initialRoomId && rooms.some((r) => r.id === initialRoomId)
@@ -51,15 +58,18 @@ export function BranchExplorer({
   // dropping any stale ?room= param that belongs to the previous branch.
   const handleSelect = useCallback(
     (branchId: string) => {
-      const target = branches.find((b) => b.id === branchId);
-      if (!target) return;
       setInteracted(true);
       setSelectedId(branchId);
-      if (typeof window !== "undefined") {
-        const url = `/branch/${encodeURIComponent(target.slug)}`;
-        if (window.location.pathname !== url) {
-          window.history.pushState(null, "", url);
-        }
+      if (typeof window === "undefined") return;
+      const target = branches.find((b) => b.id === branchId);
+      const url =
+        branchId === "all"
+          ? "/branch/all"
+          : target
+            ? `/branch/${encodeURIComponent(target.slug)}`
+            : null;
+      if (url && window.location.pathname !== url) {
+        window.history.pushState(null, "", url);
       }
     },
     [branches],
@@ -76,6 +86,11 @@ export function BranchExplorer({
         decoded = decodeURIComponent(match[1]);
       } catch {
         // keep raw
+      }
+      if (decoded.toLowerCase() === "all") {
+        setInteracted(true);
+        setSelectedId("all");
+        return;
       }
       const target =
         branches.find(
@@ -95,7 +110,11 @@ export function BranchExplorer({
       <BookEntryHeader
         title="음악 연습실 예약"
         subtitle={
-          branch ? `${branchKoreanName}의 룸을 선택하세요.` : "지점을 선택하세요."
+          isAll
+            ? "전체 지점의 룸을 선택하세요."
+            : branch
+              ? `${branchKoreanName}의 룸을 선택하세요.`
+              : "지점을 선택하세요."
         }
       />
 
@@ -114,8 +133,21 @@ export function BranchExplorer({
           aria-label="지점 선택"
           className="flex gap-2 overflow-x-auto pb-1"
         >
+          <button
+            type="button"
+            data-testid="branch-chip-all"
+            aria-current={isAll ? "true" : undefined}
+            onClick={() => handleSelect("all")}
+            className={`flex min-h-[44px] shrink-0 items-center rounded-chip border px-4 py-2 text-[13px] font-medium transition-all duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+              isAll
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border bg-surface text-muted hover:text-ink"
+            }`}
+          >
+            전체
+          </button>
           {branches.map((b) => {
-            const on = b.id === branch?.id;
+            const on = !isAll && b.id === branch?.id;
             const kName = formatBranchKoreanName(b.name);
             return (
               <button
@@ -137,18 +169,18 @@ export function BranchExplorer({
         </div>
       )}
 
-      {!branch ? (
+      {branches.length === 0 ? (
         <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
           등록된 지점이 없습니다.
         </p>
       ) : rooms.length === 0 ? (
         <p className="break-keep rounded-card border border-border bg-surface p-6 text-center text-[14px] text-muted">
-          이 지점에 등록된 룸이 없습니다.
+          {isAll ? "등록된 룸이 없습니다." : "이 지점에 등록된 룸이 없습니다."}
         </p>
       ) : (
         <BookRoomCatalog
-          key={branch.id}
-          branchName={branchKoreanName}
+          key={selectedId}
+          branchName={isAll ? "전체 지점" : branchKoreanName}
           initialSelectedRoomId={validInitialRoomId}
           rooms={rooms}
         />

@@ -45,6 +45,18 @@ describe("RoomCard", () => {
     }
   });
 
+  it("shows the branch name label when provided (all-branch view)", () => {
+    const html = renderToStaticMarkup(
+      createElement(RoomCard, {
+        room: { ...room, branchName: "강남점" },
+      }),
+    );
+    expect(html).toContain("강남점");
+    // without branchName nothing extra renders
+    const plain = renderToStaticMarkup(createElement(RoomCard, { room }));
+    expect(plain).not.toContain("branch-label");
+  });
+
   it("shows availability badge", () => {
     expect(html).toContain("예약 가능");
   });
