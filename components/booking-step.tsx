@@ -176,6 +176,15 @@ export function BookingStep({
    *  effect must not write, or a shared ?start&end link gets wiped by
    *  pre-hydration state (and lost entirely under StrictMode replay) */
   const [hydrated, setHydrated] = useState(false);
+  /** timetable cell tooltip — stores only the cell identity, the slot is
+   *  looked up live so a refresh can't show stale data */
+  const [cellTip, setCellTip] = useState<{
+    day: number;
+    row: number;
+    x: number;
+    y: number;
+    place: "above" | "below";
+  } | null>(null);
   /** live horizon — replaced when the server clock rolls over */
   const [days, setDays] = useState<number[]>(dayStartsUtcMs);
   /** suppresses overlapping refreshes (focus + visibilitychange co-fire) */
@@ -512,8 +521,36 @@ export function BookingStep({
     tapChip(i);
   }
 
+  /** hover/focus tooltip on a timetable cell — td so disabled chips
+   *  (which don't reliably fire pointer events) are covered too */
+  function showCellTip(day: number, row: number, el: HTMLElement) {
+    if (dragRef.current) return;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || 0;
+    const half = 122; // tooltip is w-60 (240px) centered on the cell
+    const x = Math.min(Math.max(r.left + r.width / 2, half), Math.max(half, vw - half));
+    const place = r.top < 140 ? "below" : "above";
+    setCellTip({ day, row, x, y: place === "above" ? r.top : r.bottom, place });
+  }
+
+  function hideCellTip() {
+    setCellTip(null);
+  }
+
+  // clear the tip on any scroll/resize — fixed coords go stale
+  useEffect(() => {
+    const clear = () => setCellTip(null);
+    window.addEventListener("scroll", clear, { capture: true });
+    window.addEventListener("resize", clear);
+    return () => {
+      window.removeEventListener("scroll", clear, { capture: true });
+      window.removeEventListener("resize", clear);
+    };
+  }, []);
+
   /** drag: pointerdown anchors, pointermove extends, pointerup commits */
   function onChipPointerDown(e: React.PointerEvent) {
+    setCellTip(null);
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chip-idx]");
     if (!el) return;
     const day = Number(el.dataset.dayIdx ?? effDayIdx);
@@ -586,6 +623,10 @@ export function BookingStep({
   /** grid keyboard nav: ↑↓ move between free slots in the column,
    *  ←→ jump to the same time on the adjacent day */
   function onCellKeyDown(e: React.KeyboardEvent, day: number, i: number) {
+    if (e.key === "Escape") {
+      setCellTip(null);
+      return;
+    }
     const list = daySlots[day] ?? [];
     const focusCell = (d2: number, j2: number) =>
       document
@@ -657,6 +698,28 @@ export function BookingStep({
   }
 
   const pickedSet = new Set(picked);
+  // live lookup — a refresh can flip a cell between hover and render
+  const tipSlot = cellTip
+    ? (daySlots[cellTip.day]?.[cellTip.row] ?? null)
+    : null;
+  const tipDayMs = cellTip ? days[cellTip.day] : null;
+  const tipTop =
+    tipDayMs != null
+      ? cellTip!.day === 0
+        ? "오늘"
+        : cellTip!.day === 1
+          ? "내일"
+          : fmtWeekday(new Date(tipDayMs))
+      : "";
+  const tipStatus = tipSlot
+    ? tipSlot.past
+      ? "지난 시간"
+      : tipSlot.taken
+        ? "예약됨"
+        : cellTip!.day === effDayIdx && pickedSet.has(cellTip!.row)
+          ? "선택됨"
+          : "예약 가능"
+    : "";
   /** a refresh may have given the room to someone else mid-selection —
    *  either the interval now overlaps, or (hourly) a picked chip flipped
    *  to taken so the selection can no longer be built at all */
@@ -780,8 +843,11 @@ export function BookingStep({
             </p>
           )}
           <div
-            className="overflow-x-auto rounded-card border border-border bg-surface select-none"
+            className="max-h-[65vh] overflow-auto rounded-card border border-border bg-surface select-none"
             onPointerDown={onChipPointerDown}
+            onPointerLeave={hideCellTip}
+            onPointerCancel={hideCellTip}
+            onScroll={hideCellTip}
           >
             <table
               role="grid"
@@ -790,11 +856,15 @@ export function BookingStep({
             >
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-12 bg-surface p-1 text-left text-[11px] font-medium text-muted">
+                  <th className="sticky left-0 top-0 z-30 w-12 bg-surface p-1 text-left text-[11px] font-medium text-muted">
                     시간
                   </th>
                   {days.map((d, i) => (
-                    <th key={d} scope="col" className="p-1 align-top">
+                    <th
+                      key={d}
+                      scope="col"
+                      className="sticky top-0 z-20 bg-surface p-1 align-top"
+                    >
                       {renderDayButton(d, i)}
                     </th>
                   ))}
@@ -816,13 +886,29 @@ export function BookingStep({
                         i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d))
                       } · ${kstMonthDay(d)} ${s ? fmtHM(s.start) : ""}`;
                       return (
-                        <td key={d} className="p-0.5">
+                        <td
+                          key={d}
+                          className="p-0.5"
+                          onPointerEnter={(e) => {
+                            if (s) showCellTip(i, row, e.currentTarget);
+                          }}
+                          onPointerLeave={hideCellTip}
+                        >
                           {s && !s.past ? (
                             <button
                               type="button"
                               data-day-idx={i}
                               data-chip-idx={row}
                               disabled={s.taken}
+                              aria-describedby={
+                                cellTip?.day === i && cellTip?.row === row
+                                  ? "book-cell-tip"
+                                  : undefined
+                              }
+                              onFocus={(e) =>
+                                showCellTip(i, row, e.currentTarget)
+                              }
+                              onBlur={hideCellTip}
                               aria-pressed={active ? pickedSet.has(row) : undefined}
                               aria-label={
                                 active
@@ -864,6 +950,44 @@ export function BookingStep({
             >
               {note}
             </p>
+          )}
+          {cellTip && tipSlot && (
+            <div
+              role="tooltip"
+              id="book-cell-tip"
+              className="pointer-events-none fixed z-50 w-max max-w-[240px] rounded-chip border border-border bg-surface px-3 py-2 text-left shadow-modal"
+              style={
+                cellTip.place === "above"
+                  ? {
+                      left: cellTip.x,
+                      top: cellTip.y - 6,
+                      transform: "translate(-50%, -100%)",
+                    }
+                  : {
+                      left: cellTip.x,
+                      top: cellTip.y + 6,
+                      transform: "translate(-50%, 0)",
+                    }
+              }
+            >
+              <p className="text-[12px] font-medium text-ink">
+                {tipTop} · {tipDayMs != null && kstMonthDay(tipDayMs)} ·{" "}
+                {fmtHM(tipSlot.start)}–{fmtHM(tipSlot.end)}
+              </p>
+              <p
+                className={`mt-0.5 text-[11px] ${
+                  tipStatus === "예약 가능" || tipStatus === "선택됨"
+                    ? "text-accent"
+                    : "text-muted"
+                }`}
+              >
+                {tipStatus === "예약됨"
+                  ? "예약됨 — 다른 시간을 선택해 주세요"
+                  : tipStatus === "지난 시간"
+                    ? "지난 시간 — 선택할 수 없습니다"
+                    : tipStatus}
+              </p>
+            </div>
           )}
         </section>
       ) : (
