@@ -3,7 +3,7 @@
  * Customer booking timetable — hover tooltips on chips (날짜·시간·상태)
  * and a sticky date header inside the scrollable grid.
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { createElement } from "react";
 import { BookingStep } from "@/components/booking-step";
@@ -80,6 +80,46 @@ describe("BookingStep cell tooltip", () => {
     const tip = screen.getByRole("tooltip");
     expect(tip.textContent).toContain("09:30–10:00");
     expect(chip.getAttribute("aria-describedby")).toBe(tip.id);
+  });
+
+  it("Escape on a visible tip does not bubble to the drawer closer", () => {
+    const onKey = vi.fn();
+    window.addEventListener("keydown", onKey);
+    render(createElement(BookingStep, props));
+    const chip = screen.getByRole("button", { name: "10:00" });
+    fireEvent.focus(chip);
+    expect(screen.queryByRole("tooltip")).not.toBeNull();
+    fireEvent.keyDown(chip, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    // the window listener (offcanvas Escape handler) must not see it
+    expect(onKey).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", onKey);
+  });
+
+  it("taken cells expose their status via aria-label (not focusable — "
+    .concat("a tabbable cell per blocked slot would blow up the focus trap)"),
+    () => {
+      render(createElement(BookingStep, props));
+      const chip = screen.getByRole("button", { name: "12:00" });
+      const td = chip.closest("td")!;
+      expect(td.getAttribute("tabindex")).toBeNull();
+      expect(td.getAttribute("aria-label")).toContain("예약됨");
+    });
+
+  it("does not appear while a drag selection is active", () => {
+    render(createElement(BookingStep, props));
+    const chip = screen.getByRole("button", { name: "10:00" });
+    fireEvent.pointerDown(chip);
+    fireEvent.pointerEnter(chip.closest("td")!);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("picked chips show 선택됨", () => {
+    render(createElement(BookingStep, props));
+    const chip = screen.getByRole("button", { name: "10:00" });
+    fireEvent.click(chip); // expands to the 2h minimum
+    fireEvent.pointerEnter(chip.closest("td")!);
+    expect(screen.getByRole("tooltip").textContent).toContain("선택됨");
   });
 
   it("clears on pointerleave, Escape, scroll and pointerdown", () => {

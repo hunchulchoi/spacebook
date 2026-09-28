@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   buildSlots,
@@ -185,6 +186,8 @@ export function BookingStep({
     y: number;
     place: "above" | "below";
   } | null>(null);
+  const cellTipRef = useRef<typeof cellTip>(null);
+  cellTipRef.current = cellTip;
   /** live horizon — replaced when the server clock rolls over */
   const [days, setDays] = useState<number[]>(dayStartsUtcMs);
   /** suppresses overlapping refreshes (focus + visibilitychange co-fire) */
@@ -527,24 +530,41 @@ export function BookingStep({
     if (dragRef.current) return;
     const r = el.getBoundingClientRect();
     const vw = window.innerWidth || 0;
-    const half = 122; // tooltip is w-60 (240px) centered on the cell
-    const x = Math.min(Math.max(r.left + r.width / 2, half), Math.max(half, vw - half));
+    // tooltip is max-w-[240px] centered on the cell — clamp its centre so
+    // the box never leaves the viewport (+4px margin)
+    const half = 124;
+    const x = Math.min(
+      Math.max(r.left + r.width / 2, half),
+      Math.max(half, vw - half),
+    );
     const place = r.top < 140 ? "below" : "above";
     setCellTip({ day, row, x, y: place === "above" ? r.top : r.bottom, place });
   }
 
   function hideCellTip() {
+    if (dragRef.current) return;
     setCellTip(null);
   }
 
   // clear the tip on any scroll/resize — fixed coords go stale
   useEffect(() => {
     const clear = () => setCellTip(null);
+    // an open tip swallows Escape in capture phase — otherwise the same
+    // keypress would reach the offcanvas window listener and close the
+    // drawer the user didn't intend to dismiss
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && cellTipRef.current) {
+        e.stopPropagation();
+        setCellTip(null);
+      }
+    };
     window.addEventListener("scroll", clear, { capture: true });
     window.addEventListener("resize", clear);
+    window.addEventListener("keydown", esc, { capture: true });
     return () => {
       window.removeEventListener("scroll", clear, { capture: true });
       window.removeEventListener("resize", clear);
+      window.removeEventListener("keydown", esc, { capture: true });
     };
   }, []);
 
@@ -624,6 +644,9 @@ export function BookingStep({
    *  ←→ jump to the same time on the adjacent day */
   function onCellKeyDown(e: React.KeyboardEvent, day: number, i: number) {
     if (e.key === "Escape") {
+      // a visible tip swallows Escape — it must not bubble to the
+      // offcanvas window listener that closes the whole drawer
+      if (cellTip) e.stopPropagation();
       setCellTip(null);
       return;
     }
@@ -885,10 +908,20 @@ export function BookingStep({
                       const label = `${
                         i === 0 ? "오늘" : i === 1 ? "내일" : fmtWeekday(new Date(d))
                       } · ${kstMonthDay(d)} ${s ? fmtHM(s.start) : ""}`;
+                      // taken/past cells carry no focusable button — the
+                      // status lives on the td label for screen readers and
+                      // in the hover tooltip (no tabIndex: a focusable cell
+                      // per blocked slot would blow up the drawer's focus trap)
+                      const inactiveCell = s && (s.past || s.taken);
                       return (
                         <td
                           key={d}
                           className="p-0.5"
+                          aria-label={
+                            inactiveCell
+                              ? `${label}${s.past ? " · 지난 시간" : " · 예약됨"}`
+                              : undefined
+                          }
                           onPointerEnter={(e) => {
                             if (s) showCellTip(i, row, e.currentTarget);
                           }}
@@ -951,7 +984,13 @@ export function BookingStep({
               {note}
             </p>
           )}
-          {cellTip && tipSlot && (
+          {/* portal escapes the offcanvas slide-in transform — a retained
+              `transform` would make the fixed tooltip position relative
+              to the panel, not the viewport */}
+          {cellTip &&
+            tipSlot &&
+            typeof document !== "undefined" &&
+            createPortal(
             <div
               role="tooltip"
               id="book-cell-tip"
@@ -987,8 +1026,9 @@ export function BookingStep({
                     ? "지난 시간 — 선택할 수 없습니다"
                     : tipStatus}
               </p>
-            </div>
-          )}
+            </div>,
+              document.body,
+            )}
         </section>
       ) : (
         <section
