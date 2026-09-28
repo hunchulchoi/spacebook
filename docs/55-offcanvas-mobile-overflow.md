@@ -19,6 +19,11 @@ gutter가 박스 밖으로 튀어나간다 — aside 너비(뷰포트 전체) + 
 - 컨테이너가 뷰포트 폭을 소유: `w-screen justify-end` (+ `pl-6` gutter).
 - aside는 남은 박스를 채움: `w-full` + 기존 `max-w-[560/640/720px]` —
   데스크톱 최대 폭은 그대로 유지하면서 오른쪽 정렬.
+- 컨테이너가 뷰포트 전체를 덮으므로 `pointer-events-none` +
+  aside `pointer-events-auto` — 빈 영역 클릭이 backdrop의 닫기로
+  통한다 (codex 리뷰: 이거 없으면 배경 클릭 닫기 회귀).
+- `translateX(100%)` 슬라이드는 aside 자기 너비 기준이라 폭 변경과
+  무관하게 패널만큼 밀려 완전히 숨는다(agy 지적 검토 → 무결).
 
 결과: 390px에서 패널이 x=24~390 안에 들어오고(366px), 데스크톱의
 gutter·최대폭 동작은 그대로다.

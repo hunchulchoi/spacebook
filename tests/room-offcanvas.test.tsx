@@ -117,11 +117,19 @@ describe("RoomOffcanvas", () => {
     // w-screen on the aside ignores the container's pl-6 gutter → at
     // 390px the panel stuck out 24px to the right. The container owns
     // the viewport width; the aside must fill the *remaining* box.
-    expect(aside.className).not.toContain("w-screen");
-    expect(aside.className).toContain("w-full");
+    // (split-checks: substring matches would also pass on "max-w-full")
+    expect(aside.className.split(/\s+/)).not.toContain("w-screen");
+    expect(aside.className.split(/\s+/)).toContain("w-full");
+    // desktop caps + the gutter must survive — dropping either regresses
+    expect(aside.className).toContain("max-w-[560px]");
     const container = aside.parentElement!;
-    expect(container.className).toContain("w-screen");
+    expect(container.className.split(/\s+/)).toContain("w-screen");
     expect(container.className).toContain("justify-end");
+    expect(container.className).toContain("pl-6");
+    // the full-viewport container must not swallow backdrop clicks —
+    // empty area passes through, the panel still receives events
+    expect(container.className).toContain("pointer-events-none");
+    expect(aside.className).toContain("pointer-events-auto");
   });
 
   it("clears the delayed focus move when the drawer closes before it fires", () => {

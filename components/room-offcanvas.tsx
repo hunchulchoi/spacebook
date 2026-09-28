@@ -134,14 +134,15 @@ export function RoomOffcanvas({
       {/* Slide-over Offcanvas Container */}
       {/* the container owns the viewport width so the pl-6 gutter is
           inside the box — an aside of w-screen would overhang 24px on
-          mobile (issue #52) */}
-      <div className="fixed inset-y-0 right-0 flex w-screen max-w-full justify-end pl-6 sm:pl-10">
+          mobile (issue #52). pointer-events pass through the empty part
+          so backdrop click-to-close still works */}
+      <div className="pointer-events-none fixed inset-y-0 right-0 flex w-screen max-w-full justify-end pl-6 sm:pl-10">
         <aside
           data-testid="room-offcanvas"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="offcanvas-panel-enter flex w-full max-w-[560px] flex-col bg-surface shadow-2xl md:max-w-[640px] lg:max-w-[720px]"
+          className="offcanvas-panel-enter pointer-events-auto flex w-full max-w-[560px] flex-col bg-surface shadow-2xl md:max-w-[640px] lg:max-w-[720px]"
         >
           {/* Header */}
           <div className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/95 px-5 py-3.5 backdrop-blur-md">
