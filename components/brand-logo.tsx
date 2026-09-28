@@ -9,11 +9,11 @@ export function BrandSymbol({ className = "h-8 w-8" }: { className?: string }) {
       aria-hidden="true"
       data-brand-symbol="spacebook"
       viewBox="0 0 32 32"
-      className={`shrink-0 text-accent ${className}`}
+      className={`shrink-0 ${className}`}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <rect width="32" height="32" rx="9" fill="currentColor" />
+      <rect width="32" height="32" rx="9" fill="#1E2A4A" stroke="#FF6B5B" strokeWidth="1.25" />
       <path
         d="M7.75 10.25A2.25 2.25 0 0 1 10 8h4.75c.69 0 1.25.56 1.25 1.25V24c-1.34-1.5-3.08-2.25-5.25-2.25h-3V10.25Z"
         fill="white"
@@ -25,7 +25,7 @@ export function BrandSymbol({ className = "h-8 w-8" }: { className?: string }) {
       />
       <path
         d="M16 10v14"
-        stroke="currentColor"
+        stroke="#FF6B5B"
         strokeWidth="1.5"
         strokeLinecap="round"
       />

@@ -2,28 +2,29 @@
 
 :root {
   color-scheme: light;
-  /* Warm Ops — base */
-  --canvas: #f7f5f2;
+  /* Navy and coral — base */
+  --canvas: #f7f8fa;
   --surface: #ffffff;
-  --border: #e7e5e4;
-  --ink: #1c1917;
-  --muted: #78716c;
-  --inverse-surface: #1c1917;
+  --border: #dce2eb;
+  --ink: #1e2a4a;
+  --muted: #58657b;
+  --inverse-surface: #1e2a4a;
   --inverse-ink: #ffffff;
   --scrim: #000000;
 
-  /* Warm Ops — accent (teal) */
-  --accent: #0f766e;
-  --accent-hover: #0d9488;
-  --accent-soft: #ccfbf1;
+  /* Coral fill and its darker readable foreground tone */
+  --accent: #ff6b5b;
+  --accent-hover: #f25849;
+  --accent-ink: #aa382e;
+  --accent-soft: #fff0ed;
 
-  /* Warm Ops — slot states */
-  --slot-available-bg: #ecfdf5;
-  --slot-available-ink: #065f46;
-  --slot-available-border: #a7f3d0;
-  --slot-booked-bg: #dbeafe;
-  --slot-booked-ink: #1e40af;
-  --slot-booked-border: #bfdbfe;
+  /* Availability is coral outlined; selected uses a filled coral tint. */
+  --slot-available-bg: #ffffff;
+  --slot-available-ink: #aa382e;
+  --slot-available-border: #ff6b5b;
+  --slot-booked-bg: #e9edf3;
+  --slot-booked-ink: #536077;
+  --slot-booked-border: #d4dce7;
   --slot-inuse-bg: #fef3c7;
   --slot-inuse-ink: #92400e;
   --slot-inuse-border: #fde68a;
@@ -52,27 +53,28 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #111411;
-  --surface: #1a1e1a;
-  --border: #303830;
-  --ink: #e9ece5;
-  --muted: #a1aa9f;
-  --inverse-surface: #0b0e0c;
-  --inverse-ink: #e9ece5;
-  --scrim: #080b09;
+  --canvas: #10182c;
+  --surface: #1e2a4a;
+  --border: #394763;
+  --ink: #f4f6fa;
+  --muted: #b4bfd0;
+  --inverse-surface: #17213a;
+  --inverse-ink: #f4f6fa;
+  --scrim: #0c1426;
   --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.24);
   --shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.42);
 
-  --accent: #91b8a6;
-  --accent-hover: #a8cbb9;
-  --accent-soft: #263a31;
+  --accent: #ff6b5b;
+  --accent-hover: #ff8375;
+  --accent-ink: #ff9b90;
+  --accent-soft: #493443;
 
-  --slot-available-bg: #20372c;
-  --slot-available-ink: #b1dfc2;
-  --slot-available-border: #365d47;
-  --slot-booked-bg: #233344;
-  --slot-booked-ink: #b7d8fb;
-  --slot-booked-border: #3c5977;
+  --slot-available-bg: #1e2a4a;
+  --slot-available-ink: #ff9b90;
+  --slot-available-border: #ff6b5b;
+  --slot-booked-bg: #303d56;
+  --slot-booked-ink: #b4bfd0;
+  --slot-booked-border: #46536b;
   --slot-inuse-bg: #3c3421;
   --slot-inuse-ink: #f1d18d;
   --slot-inuse-border: #62522f;
@@ -88,8 +90,12 @@
   --slot-conflict-border: #68404f;
 }
 
-:root[data-theme="dark"] .bg-accent {
-  color: var(--canvas);
+:root .bg-accent {
+  color: #1e2a4a;
+}
+
+:root .text-accent {
+  color: var(--accent-ink);
 }
 
 .theme-icon-dark {
@@ -114,6 +120,7 @@
   --color-inverse-ink: var(--inverse-ink);
   --color-scrim: var(--scrim);
   --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
 

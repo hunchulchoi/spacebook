@@ -66,8 +66,8 @@ describe("ThemeToggle", () => {
 
   it("defines a stable dark fill and scrim independent of foreground text", () => {
     const css = readFileSync("app/globals.css", "utf8");
-    expect(css).toContain("--inverse-surface: #1c1917");
-    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*--inverse-surface: #0b0e0c/);
-    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*--scrim: #080b09/);
+    expect(css).toContain("--inverse-surface: #1e2a4a");
+    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*--inverse-surface: #17213a/);
+    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*--scrim: #0c1426/);
   });
 });

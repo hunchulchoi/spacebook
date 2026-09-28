@@ -136,10 +136,11 @@ describe("SiteNav", () => {
 });
 
 describe("BrandLogo", () => {
-  it("uses the accent token and hides decorative vector geometry", () => {
+  it("uses the navy and coral mark and hides decorative vector geometry", () => {
     const html = renderToStaticMarkup(createElement(BrandLogo));
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain("text-accent");
+    expect(html).toContain('fill="#1E2A4A"');
+    expect(html).toContain('stroke="#FF6B5B"');
     expect(html).toContain('viewBox="0 0 32 32"');
   });
 });

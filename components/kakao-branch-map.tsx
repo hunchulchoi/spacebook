@@ -424,7 +424,7 @@ export function KakaoBranchMap({
               className="pointer-events-none absolute inset-0 opacity-15"
               style={{
                 backgroundImage:
-                  "radial-gradient(#0F766E 1px, transparent 1px), linear-gradient(to right, rgba(15,118,110,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,118,110,0.06) 1px, transparent 1px)",
+                  "radial-gradient(#1E2A4A 1px, transparent 1px), linear-gradient(to right, rgba(30,42,74,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(30,42,74,0.06) 1px, transparent 1px)",
                 backgroundSize: "24px 24px, 48px 48px, 48px 48px",
               }}
             />
@@ -439,14 +439,14 @@ export function KakaoBranchMap({
               <path
                 d="M0,110 C80,120 140,80 220,105 C300,130 350,115 400,95"
                 fill="none"
-                stroke="#0284C7"
+                stroke="#A8B6CA"
                 strokeWidth="16"
                 strokeLinecap="round"
               />
               <text
                 x="200"
                 y="125"
-                fill="#0284C7"
+                fill="#7185A3"
                 fontSize="10"
                 fontWeight="600"
                 opacity="0.6"

@@ -831,12 +831,12 @@ export function BookingStep({
                               }
                               onClick={() => onCellClick(i, row)}
                               onKeyDown={(e) => onCellKeyDown(e, i, row)}
-                              className={`block h-7 w-full min-w-[44px] rounded text-[10px] tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+                              className={`block h-7 w-full min-w-[44px] rounded border text-[10px] tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
                                 s.taken
-                                  ? `cursor-not-allowed bg-slot-booked-bg ${active ? "text-slot-booked-ink line-through" : ""}`
+                                  ? `cursor-not-allowed border-slot-booked-border bg-slot-booked-bg ${active ? "text-slot-booked-ink line-through" : ""}`
                                   : active && pickedSet.has(row)
-                                    ? "bg-accent-soft text-accent outline-1 outline-accent"
-                                    : "bg-slot-available-bg hover:bg-accent-soft hover:text-accent"
+                                    ? "border-accent bg-accent-soft text-accent-ink outline-1 outline-accent"
+                                    : "border-slot-available-border bg-slot-available-bg text-slot-available-ink hover:bg-accent-soft"
                               }`}
                             >
                               {active ? fmtHM(s.start) : ""}

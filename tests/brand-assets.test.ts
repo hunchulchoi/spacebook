@@ -8,7 +8,8 @@ describe("brand assets", () => {
 
     expect(icon).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     expect(icon).toContain('viewBox="0 0 64 64"');
-    expect(icon).toContain("#0F766E");
+    expect(icon).toContain("#1E2A4A");
+    expect(icon).toContain("#FF6B5B");
     expect(icon).toContain("#FFFFFF");
   });
 
@@ -20,6 +21,7 @@ describe("brand assets", () => {
 
     expect(logo).toContain('viewBox="0 0 184 40"');
     expect(logo).toContain("Spacebook");
-    expect(logo).toContain("#0F766E");
+    expect(logo).toContain("#1E2A4A");
+    expect(logo).toContain("#FF6B5B");
   });
 });
