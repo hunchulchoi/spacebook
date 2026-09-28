@@ -128,6 +128,14 @@ export function AdminDayGrid(props: AdminDayGridProps) {
   } | null>(null);
   const [drag, setDragState] = useState<DragState | null>(null);
   const [hoverMs, setHoverMsState] = useState<number | null>(null);
+  /** hover/focus tooltip — fixed-position card anchored to the cell */
+  const [tip, setTip] = useState<{
+    cell: GridCell;
+    roomName: string;
+    x: number;
+    top: number;
+    bottom: number;
+  } | null>(null);
   // pending pointer-down that hasn't moved past the drag threshold yet
   const pendingRef = useRef<{
     booking: GridBooking;
@@ -347,6 +355,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > THRESH) {
           setSelected(null);
           setCreateAt(null);
+          setTip(null);
           setDrag({ booking: p.booking, mode: p.mode });
         }
       }
@@ -459,6 +468,21 @@ export function AdminDayGrid(props: AdminDayGridProps) {
     !!drag &&
     overlapsAny(pv[0], pv[1], drag.booking, bookingIntervals);
 
+  /** anchor the tooltip to the hovered/focused cell — fixed positioning
+   *  escapes the grid's overflow-x scroll container (a css tooltip inside
+   *  the cell would clip at the top/bottom rows) */
+  function anchorTip(e: React.SyntheticEvent<HTMLElement>, cell: GridCell, roomName: string) {
+    if (dragRef.current) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({
+      cell,
+      roomName,
+      x: Math.min(Math.max(r.left + r.width / 2, 100), window.innerWidth - 100),
+      top: r.top,
+      bottom: r.bottom,
+    });
+  }
+
   function cellInPreview(row: { roomId: string }, cell: GridCell): boolean {
     return (
       !!pv &&
@@ -528,7 +552,10 @@ export function AdminDayGrid(props: AdminDayGridProps) {
         <span className="text-muted">드래그: 이동 · 끝 셀 드래그: 리사이즈</span>
       </div>
 
-      <div className="overflow-x-auto rounded-card border border-border bg-surface">
+      <div
+        className="overflow-x-auto rounded-card border border-border bg-surface"
+        onScroll={() => setTip(null)}
+      >
         <table
           role="grid"
           aria-label="룸별 시간 가용 현황"
@@ -656,15 +683,20 @@ export function AdminDayGrid(props: AdminDayGridProps) {
                           };
                           setHoverMs(cell.startMs);
                         }}
-                        onPointerEnter={() => {
-                          if (
-                            dragRef.current &&
-                            dragRef.current.booking.roomId === row.roomId
-                          ) {
-                            setHoverMs(cell.startMs);
+                        onPointerEnter={(e) => {
+                          if (dragRef.current) {
+                            if (dragRef.current.booking.roomId === row.roomId) {
+                              setHoverMs(cell.startMs);
+                            }
+                            return;
                           }
+                          anchorTip(e, cell, row.roomName);
                         }}
+                        onPointerLeave={() => setTip(null)}
+                        onFocus={(e) => anchorTip(e, cell, row.roomName)}
+                        onBlur={() => setTip(null)}
                         onClick={() => {
+                          setTip(null);
                           if (suppressClickRef.current) {
                             suppressClickRef.current = false;
                             return;
@@ -716,6 +748,42 @@ export function AdminDayGrid(props: AdminDayGridProps) {
           </tbody>
         </table>
       </div>
+
+      {tip && !drag && (
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-50 w-max max-w-[240px] -translate-x-1/2 rounded-chip border border-border bg-surface px-3 py-2 text-left shadow-modal"
+          style={
+            tip.top > 110
+              ? { left: tip.x, top: tip.top - 6, transform: "translate(-50%, -100%)" }
+              : { left: tip.x, top: tip.bottom + 6 }
+          }
+        >
+          <p className="text-[12px] font-medium text-ink">
+            {tip.roomName} · {STATUS_LABEL[tip.cell.status]}
+          </p>
+          {tip.cell.booking ? (
+            <>
+              <p className="mt-0.5 text-[12px] tabular-nums text-ink">
+                {fmtHM(tip.cell.booking.start.getTime())}–
+                {fmtHM(tip.cell.booking.end.getTime())}
+              </p>
+              <p className="text-[11px] text-muted">
+                {tip.cell.booking.customerName &&
+                  `${tip.cell.booking.customerName} · `}
+                {tip.cell.booking.status === "blocked"
+                  ? tip.cell.booking.blockReason || "운영 차단"
+                  : `${tip.cell.booking.partySize}명 · ${tip.cell.booking.totalPrice.toLocaleString("ko-KR")}원`}
+              </p>
+            </>
+          ) : (
+            <p className="mt-0.5 text-[12px] tabular-nums text-muted">
+              {fmtHM(tip.cell.startMs)}–{fmtHM(tip.cell.endMs)}
+              {tip.cell.status === "buffer" && " · 직전 예약 청소 시간"}
+            </p>
+          )}
+        </div>
+      )}
 
       {selected && (
         <>

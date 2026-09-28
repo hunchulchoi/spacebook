@@ -183,6 +183,50 @@ describe("AdminDayGrid interactions", () => {
     expect(cancelBookingAction).toHaveBeenCalledWith({ bookingId: bk1.id });
   });
 
+  it("hovering a booked cell shows a tooltip with booking details", async () => {
+    renderGrid({ ...baseProps, bookings: [bk1] });
+    const cell = cellBtn("A룸", "10:00", "예약됨");
+    await act(async () => {
+      fireEvent.pointerEnter(cell);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toContain("A룸");
+    expect(tip.textContent).toContain("10:00–12:00");
+    expect(tip.textContent).toContain("홍길동");
+    expect(tip.textContent).toContain("3명");
+    expect(tip.textContent).toContain("30,000원");
+    await act(async () => {
+      fireEvent.pointerLeave(cell);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("hovering an available cell shows its time range", async () => {
+    renderGrid({ ...baseProps, bookings: [] });
+    const cell = cellBtn("B룸", "13:00", "예약 가능");
+    await act(async () => {
+      fireEvent.pointerEnter(cell);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toContain("B룸");
+    expect(tip.textContent).toContain("13:00–13:30");
+    expect(tip.textContent).toContain("예약 가능");
+  });
+
+  it("no tooltip while a drag is in progress", async () => {
+    renderGrid({ ...baseProps, bookings: [bk1] });
+    const booked = cellBtn("A룸", "10:00", "예약됨");
+    await act(async () => {
+      fireEvent.pointerDown(booked, { clientX: 5, clientY: 5 });
+      fireEvent.pointerMove(window, { clientX: 40, clientY: 5 }); // drag on
+      fireEvent.pointerEnter(cellBtn("A룸", "13:00", "예약 가능"));
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await act(async () => {
+      fireEvent.pointerUp(window);
+    });
+  });
+
   it("notification permission button requests once then hides", async () => {
     const req = vi.fn(async () => "granted" as NotificationPermission);
     (globalThis as { Notification?: unknown }).Notification = {
