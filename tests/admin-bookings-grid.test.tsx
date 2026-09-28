@@ -112,6 +112,65 @@ describe("AdminBookingsTable — tanstack grid", () => {
     expect(href).toContain("dir=desc");
   });
 
+  it("rows are striped and hover-highlighted", () => {
+    render(createElement(AdminBookingsTable, { rows: ROWS }));
+    const trs = document.querySelectorAll("tbody tr");
+    expect(trs.length).toBe(3);
+    for (const tr of trs) {
+      expect(tr.className).toContain("hover:");
+      expect(tr.className).toMatch(/even:bg-/);
+    }
+  });
+
+  it("toolbar merges the date range into the search form", () => {
+    render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: {
+          q: "김",
+          sort: "start",
+          dir: "desc",
+          params: {
+            branch: "b-uuid",
+            from: "2030-01-01",
+            to: "2030-01-31",
+          },
+        },
+      }),
+    );
+    const form = screen.getByRole("search");
+    // date inputs live inside the unified search form
+    const from = form.querySelector('input[name="from"]');
+    const to = form.querySelector('input[name="to"]');
+    expect(from?.getAttribute("type")).toBe("date");
+    expect(from?.getAttribute("value") ?? from?.getAttribute("defaultValue")).toBe("2030-01-01");
+    expect(to?.getAttribute("value") ?? to?.getAttribute("defaultValue")).toBe("2030-01-31");
+    // params ride along as hidden inputs — but from/to must not duplicate
+    // now that they're visible controls in the same form
+    expect(form.querySelectorAll('input[name="from"]').length).toBe(1);
+    expect(form.querySelectorAll('input[name="to"]').length).toBe(1);
+    // and other filters are still carried
+    expect(form.querySelector('input[name="branch"]')?.getAttribute("value")).toBe("b-uuid");
+  });
+
+  it("clear-date link drops from/to and keeps the rest", () => {
+    render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: {
+          q: "김",
+          params: { from: "2030-01-01", to: "2030-01-31", status: "confirmed" },
+        },
+      }),
+    );
+    const clear = screen.getByRole("link", { name: "날짜 초기화" });
+    const href = clear.getAttribute("href")!;
+    expect(href).not.toContain("from=");
+    expect(href).not.toContain("to=");
+    expect(href).toContain("q=%EA%B9%80");
+    expect(href).toContain("status=confirmed");
+  });
+
   it("keeps headers plain when no controls are provided", () => {
     render(createElement(AdminBookingsTable, { rows: ROWS }));
     expect(screen.queryByRole("link", { name: /^시작/ })).toBeNull();

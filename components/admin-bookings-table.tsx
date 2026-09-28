@@ -163,17 +163,21 @@ export function AdminBookingsTable({
             method="get"
             action="/admin/bookings"
             role="search"
-            className="flex items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
           >
             {Object.entries({
               ...(controls.params ?? {}),
               sort: controls.sort,
               dir: controls.dir,
-            }).map(([k, v]) =>
-              v ? (
-                <input key={k} type="hidden" name={k} value={v} />
-              ) : null,
-            )}
+            })
+              // from/to render as the visible date inputs below — never
+              // duplicate them as hidden fields in the same form
+              .filter(([k]) => k !== "from" && k !== "to")
+              .map(([k, v]) =>
+                v ? (
+                  <input key={k} type="hidden" name={k} value={v} />
+                ) : null,
+              )}
             <input
               type="search"
               name="q"
@@ -182,6 +186,26 @@ export function AdminBookingsTable({
               aria-label="예약 검색"
               className="w-64 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] text-ink placeholder:text-muted"
             />
+            <label className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
+              시작일
+              <input
+                type="date"
+                name="from"
+                defaultValue={controls.params?.from}
+                aria-label="시작일"
+                className="rounded-control border border-border bg-surface px-2 py-1.5 text-[13px] text-ink"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
+              종료일
+              <input
+                type="date"
+                name="to"
+                defaultValue={controls.params?.to}
+                aria-label="종료일"
+                className="rounded-control border border-border bg-surface px-2 py-1.5 text-[13px] text-ink"
+              />
+            </label>
             <button
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-canvas"
@@ -196,6 +220,14 @@ export function AdminBookingsTable({
               className="rounded-control px-2 py-1.5 text-[13px] text-muted hover:text-ink"
             >
               검색 해제
+            </a>
+          )}
+          {(controls.params?.from || controls.params?.to) && (
+            <a
+              href={gridHref({ from: undefined, to: undefined })}
+              className="rounded-control px-2 py-1.5 text-[13px] text-muted hover:text-ink"
+            >
+              날짜 초기화
             </a>
           )}
         </div>
@@ -269,7 +301,7 @@ export function AdminBookingsTable({
           {table.getRowModel().rows.map((r) => (
             <tr
               key={r.id}
-              className="border-b border-border last:border-0 hover:bg-canvas"
+              className="border-b border-border last:border-0 even:bg-canvas/50 hover:bg-canvas"
             >
               {r.getVisibleCells().map((c) => {
                 const right =

@@ -117,56 +117,6 @@ export default async function AdminBookingsPage({
         ))}
       </div>
 
-      <form
-        method="get"
-        action="/admin/bookings"
-        className="mb-4 flex flex-wrap items-end gap-2 rounded-card border border-border bg-surface p-3 shadow-card"
-      >
-        {filters.branchId && (
-          <input type="hidden" name="branch" value={filters.branchId} />
-        )}
-        {filters.status && (
-          <input type="hidden" name="status" value={filters.status} />
-        )}
-        {filters.q && <input type="hidden" name="q" value={filters.q} />}
-        {filters.sort && (
-          <input type="hidden" name="sort" value={filters.sort} />
-        )}
-        {filters.dir && <input type="hidden" name="dir" value={filters.dir} />}
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-          시작일
-          <input
-            type="date"
-            name="from"
-            defaultValue={filters.from}
-            className="rounded-control border border-border bg-surface px-3 py-2 text-[13px] text-ink"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-          종료일
-          <input
-            type="date"
-            name="to"
-            defaultValue={filters.to}
-            className="rounded-control border border-border bg-surface px-3 py-2 text-[13px] text-ink"
-          />
-        </label>
-        <button
-          type="submit"
-          className="rounded-control border border-border bg-surface px-4 py-2 text-[13px] font-medium text-ink hover:bg-canvas"
-        >
-          적용
-        </button>
-        {(filters.from || filters.to) && (
-          <a
-            href={`/admin/bookings${qs({ from: undefined, to: undefined, page: undefined })}`}
-            className="rounded-control px-3 py-2 text-[13px] text-muted hover:text-ink"
-          >
-            날짜 초기화
-          </a>
-        )}
-      </form>
-
       <AdminBookingsTable
         controls={{
           q: filters.q,
