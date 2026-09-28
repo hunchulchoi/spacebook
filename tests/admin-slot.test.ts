@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import postgres from "postgres";
+import { testPg } from "./testdb";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -16,7 +16,7 @@ const S = "2031-06-01T10:00:00+09:00";
 const E = "2031-06-01T11:00:00+09:00";
 
 run("blockSlot (DB)", () => {
-  const client = postgres(url!, { prepare: false });
+  const client = testPg(url!);
   const db = drizzle(client, { schema });
 
   let branchId: string;

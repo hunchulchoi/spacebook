@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import postgres from "postgres";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { testPg } from "./testdb";
 import { GET } from "@/app/api/rooms/[roomId]/availability/route";
 
 process.loadEnvFile?.();
@@ -20,13 +20,27 @@ describe("availability route — input guard", () => {
 });
 
 run("availability route — response shape (DB)", () => {
-  it("returns serverNow, horizon dayStarts, bookings, and no-store", async () => {
-    const sql = postgres(url!, { prepare: false });
-    const [room] = await sql`select id from rooms limit 1`;
+  // own fixture — the isolated test schema has no seed data (#54)
+  let roomId = "";
+  beforeAll(async () => {
+    const sql = testPg(url!);
+    const [b] = await sql`
+      insert into branches (name) values ('가용검증점') returning id`;
+    const [r] = await sql`
+      insert into rooms (branch_id, name, capacity, hourly_price)
+      values (${b.id}, '가용검증룸', 4, 10000) returning id`;
+    roomId = r.id;
     await sql.end();
-    expect(room).toBeTruthy();
+  });
+  afterAll(async () => {
+    const sql = testPg(url!);
+    await sql`delete from rooms where id = ${roomId}`;
+    await sql`delete from branches where name = '가용검증점'`;
+    await sql.end();
+  });
 
-    const res = await call(room.id);
+  it("returns serverNow, horizon dayStarts, bookings, and no-store", async () => {
+    const res = await call(roomId);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
@@ -42,11 +56,7 @@ run("availability route — response shape (DB)", () => {
   });
 
   it("honours ?days= to bound the horizon", async () => {
-    const sql = postgres(url!, { prepare: false });
-    const [room] = await sql`select id from rooms limit 1`;
-    await sql.end();
-
-    const res = await call(room.id, "?days=3");
+    const res = await call(roomId, "?days=3");
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.dayStarts).toHaveLength(3);

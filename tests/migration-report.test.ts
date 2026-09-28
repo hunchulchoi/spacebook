@@ -370,5 +370,20 @@ runPage("AdminMigrationPage (DB)", () => {
     expect(html).not.toMatch(/bg-(red|blue|green|purple|indigo)-\d/);
     // 지점명 셀은 nowrap — 모바일에서 한 글자씩 끊기던 회귀 (issue #49)
     expect(html).toMatch(/whitespace-nowrap px-3 py-2.5[^>]*>[^<]+<\/td>/);
+    // 결과 배지(일치/불일치)와 금액 셀도 nowrap — 배지가 한 글자씩 세로로
+    // 쌓이고 금액의 '원'이 줄바꿈되던 회귀 (issue #53)
+    expect(html).toMatch(
+      /inline-block whitespace-nowrap rounded-chip[^>]*>(일치|불일치)</,
+    );
+    expect(html).toMatch(
+      /whitespace-nowrap tabular-nums[^>]*>[^<]*원<\/td>/,
+    );
+    // 요약 카드와 차이 목록의 금액도 nowrap
+    expect(html).toMatch(
+      /whitespace-nowrap text-\[22px\] font-semibold/,
+    );
+    expect(html).toMatch(
+      /<span class="whitespace-nowrap">[^<]*원<\/span>/,
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -124,6 +124,39 @@ process.loadEnvFile?.();
 const runPage = process.env.DATABASE_URL ? describe : describe.skip;
 
 runPage("AdminGridPage 전체지점 (DB)", () => {
+  // own fixture — the isolated test schema has no seed data (#54);
+  // the 전체지점 view needs ≥2 branches with rooms
+  let b1 = "";
+  let b2 = "";
+  const roomIds: string[] = [];
+  beforeAll(async () => {
+    const { createDb, schema } = await import("@/db");
+    const db = createDb();
+    const [ba] = await db
+      .insert(schema.branches)
+      .values({ name: "그리드검증가점" })
+      .returning({ id: schema.branches.id });
+    const [bb] = await db
+      .insert(schema.branches)
+      .values({ name: "그리드검증나점" })
+      .returning({ id: schema.branches.id });
+    [b1, b2] = [ba.id, bb.id];
+    for (const bid of [b1, b2]) {
+      const [r] = await db
+        .insert(schema.rooms)
+        .values({ branchId: bid, name: "그리드검증룸", capacity: 4, hourlyPrice: 10000 })
+        .returning({ id: schema.rooms.id });
+      roomIds.push(r.id);
+    }
+  });
+  afterAll(async () => {
+    const { createDb, schema } = await import("@/db");
+    const { inArray } = await import("drizzle-orm");
+    const db = createDb();
+    await db.delete(schema.rooms).where(inArray(schema.rooms.id, roomIds));
+    await db.delete(schema.branches).where(inArray(schema.branches.id, [b1, b2]));
+  });
+
   it("?branch=all shows the 전체지점 chip active and rooms from every branch", async () => {
     const { default: Page } = await import(
       "@/app/(admin)/admin/grid/page"

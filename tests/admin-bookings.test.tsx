@@ -1,9 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import postgres from "postgres";
-import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
+import { createDb } from "@/db";
 import * as schema from "@/db/schema";
 import {
   parseBookingFilters,
@@ -348,8 +347,9 @@ const url = process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
 
 run("fetchBookingRows (DB)", () => {
-  const client = postgres(url!, { prepare: false });
-  const db = drizzle(client, { schema });
+  // createDb honours the isolated test schema — a raw postgres() client
+  // would write fixtures to public and leak them on the live site (#54)
+  const db = createDb();
 
   let branchId: string;
   let roomId: string;
@@ -432,7 +432,6 @@ run("fetchBookingRows (DB)", () => {
       await db.delete(schema.branches).where(eq(schema.branches.id, id));
     }
     await db.delete(schema.customers).where(eq(schema.customers.id, customerId));
-    await client.end();
   });
 
   it("returns rows with room/guest joined, newest first", async () => {

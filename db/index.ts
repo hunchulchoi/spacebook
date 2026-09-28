@@ -9,7 +9,19 @@ const globalForDb = globalThis as unknown as {
 export function createDb(url = process.env.DATABASE_URL) {
   if (!url) throw new Error("DATABASE_URL is not set");
   if (!globalForDb.__spacebookDb) {
-    const client = postgres(url, { prepare: false });
+    // Vitest sets SPACEBOOK_DB_SCHEMA so test fixtures land in an isolated
+    // schema — they used to write into the shared dev database and flash
+    // fake branches on the live site between insert and cleanup (#54).
+    const testSchema = process.env.SPACEBOOK_DB_SCHEMA;
+    if (testSchema && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(testSchema)) {
+      throw new Error(`Invalid SPACEBOOK_DB_SCHEMA: ${testSchema}`);
+    }
+    const client = postgres(url, {
+      prepare: false,
+      connection: testSchema
+        ? { options: `-c search_path=${testSchema}` }
+        : undefined,
+    });
     globalForDb.__spacebookDb = drizzle(client, { schema });
   }
   return globalForDb.__spacebookDb;

@@ -212,3 +212,68 @@ export function getBranchCoordinates(branch: {
 
   return SEOUL_CENTER_COORDINATES;
 }
+
+const KM_PER_LAT = 111;
+// Seoul latitude (~37.5°) shortens a longitude degree to ~88km
+const KM_PER_LNG = 88;
+
+/**
+ * Branch pins closer than ~1.4km overlap visually at the fit-all zoom —
+ * fan close clusters onto a small circle (~0.9km radius) around their
+ * centroid so each pill stays visible and clickable (issue #55).
+ * Members keep their relative bearing; exact duplicates fan evenly.
+ */
+export function spreadOverlappingCoords(
+  coords: { lat: number; lng: number }[],
+  { thresholdKm = 1.4, radiusKm = 0.9 } = {},
+): { lat: number; lng: number }[] {
+  const parent = coords.map((_, i) => i);
+  const find = (x: number): number =>
+    parent[x] === x ? x : (parent[x] = find(parent[x]));
+  const distKm = (
+    a: { lat: number; lng: number },
+    b: { lat: number; lng: number },
+  ) =>
+    Math.hypot((a.lat - b.lat) * KM_PER_LAT, (a.lng - b.lng) * KM_PER_LNG);
+  for (let i = 0; i < coords.length; i++)
+    for (let j = i + 1; j < coords.length; j++)
+      if (distKm(coords[i], coords[j]) < thresholdKm)
+        parent[find(i)] = find(j);
+
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < coords.length; i++) {
+    const root = find(i);
+    groups.set(root, [...(groups.get(root) ?? []), i]);
+  }
+
+  const out = coords.map((c) => ({ lat: c.lat, lng: c.lng }));
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const cy =
+      members.reduce((s, i) => s + coords[i].lat, 0) / members.length;
+    const cx =
+      members.reduce((s, i) => s + coords[i].lng, 0) / members.length;
+    // order by bearing from the centroid so the fan preserves the
+    // cluster's real geography — identical points all sort to 0 and keep
+    // input order (still evenly spread)
+    const sorted = [...members].sort(
+      (a, b) =>
+        Math.atan2(
+          (coords[a].lat - cy) * KM_PER_LAT,
+          (coords[a].lng - cx) * KM_PER_LNG,
+        ) -
+        Math.atan2(
+          (coords[b].lat - cy) * KM_PER_LAT,
+          (coords[b].lng - cx) * KM_PER_LNG,
+        ),
+    );
+    sorted.forEach((mi, k) => {
+      const angle = (2 * Math.PI * k) / sorted.length - Math.PI / 2;
+      out[mi] = {
+        lat: cy + (Math.sin(angle) * radiusKm) / KM_PER_LAT,
+        lng: cx + (Math.cos(angle) * radiusKm) / KM_PER_LNG,
+      };
+    });
+  }
+  return out;
+}

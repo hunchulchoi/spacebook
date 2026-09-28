@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import postgres from "postgres";
+import { testPg } from "./testdb";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -12,7 +12,7 @@ const url = process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
 
 run("createBooking (DB)", () => {
-  const client = postgres(url!, { prepare: false });
+  const client = testPg(url!);
   const db = drizzle(client, { schema });
 
   let branchId: string;

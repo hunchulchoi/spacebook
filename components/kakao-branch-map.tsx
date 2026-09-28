@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useId, useCallback } from "react";
 import {
   formatBranchKoreanName,
   getBranchCoordinates,
+  spreadOverlappingCoords,
   SEOUL_CENTER_COORDINATES,
 } from "@/lib/branches";
 
@@ -270,18 +271,14 @@ export function KakaoBranchMap({
     markersRef.current = [];
 
     // Render accessible, XSS-safe CustomOverlay markers for each branch.
-    // Branches without valid coordinates all fall back to Seoul center and
-    // would stack into an unclickable pile — nudge duplicates slightly apart.
-    const positionCounts = new Map<string, number>();
-    branches.forEach((branch) => {
-      const bCoords = getBranchCoordinates(branch);
-      const posKey = `${bCoords.lat},${bCoords.lng}`;
-      const dupIndex = positionCounts.get(posKey) ?? 0;
-      positionCounts.set(posKey, dupIndex + 1);
-      const position = new kakao.maps.LatLng(
-        bCoords.lat + dupIndex * 0.0012,
-        bCoords.lng + dupIndex * 0.0012,
-      );
+    // Pins closer than ~1.4km (강남/역삼, plus identical fallback coords)
+    // collide at the fit-all zoom — fan close clusters apart (issue #55).
+    const adjusted = spreadOverlappingCoords(
+      branches.map((b) => getBranchCoordinates(b)),
+    );
+    branches.forEach((branch, idx) => {
+      const bCoords = adjusted[idx];
+      const position = new kakao.maps.LatLng(bCoords.lat, bCoords.lng);
       const isSelected = branch.id === activeBranch?.id;
       const kName = formatBranchKoreanName(branch.name);
 
@@ -342,7 +339,7 @@ export function KakaoBranchMap({
             </svg>
           </span>
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-ink sm:text-[15px]">
+            <h2 className="break-keep text-[14px] font-semibold text-ink sm:text-[15px]">
               지도로 지점 찾기
             </h2>
             <p className="text-[11px] text-muted sm:text-[12px]">

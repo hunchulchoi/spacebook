@@ -6,6 +6,7 @@ import {
   branchSlug,
   findBranchBySlug,
   assignBranchSlugs,
+  spreadOverlappingCoords,
   DEFAULT_BRANCH_LOCATIONS,
   SEOUL_CENTER_COORDINATES,
 } from "@/lib/branches";
@@ -200,6 +201,49 @@ describe("branches helper", () => {
       expect(map.get("aaaaaaaa-1111")).toBe("강남");
       expect(map.get("bbbbbbbb-2222")).toBe("강남점");
       expect(map.get("cccccccc-3333")).toBe("강남~cccccccc");
+    });
+  });
+
+  describe("spreadOverlappingCoords (issue #55)", () => {
+    const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
+      Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 88);
+
+    it("leaves distant branches untouched", () => {
+      const gangnam = { lat: 37.4979, lng: 127.0276 };
+      const hongdae = { lat: 37.5563, lng: 126.9236 }; // ~9km away
+      const out = spreadOverlappingCoords([gangnam, hongdae]);
+      expect(out[0]).toEqual(gangnam);
+      expect(out[1]).toEqual(hongdae);
+    });
+
+    it("fans close clusters apart — 강남/역삼 (~1.1km) no longer overlap", () => {
+      const gangnam = { lat: 37.4979, lng: 127.0276 };
+      const yeoksam = { lat: 37.5006, lng: 127.0364 };
+      const out = spreadOverlappingCoords([gangnam, yeoksam]);
+      expect(km(out[0], out[1])).toBeGreaterThan(1.2);
+      // spread keeps the pair near its centroid — no wild relocation
+      const c = {
+        lat: (gangnam.lat + yeoksam.lat) / 2,
+        lng: (gangnam.lng + yeoksam.lng) / 2,
+      };
+      expect(km(out[0], c)).toBeLessThan(1);
+      expect(km(out[1], c)).toBeLessThan(1);
+    });
+
+    it("fans exact duplicates into distinct positions", () => {
+      const p = { lat: 37.551, lng: 126.988 };
+      const out = spreadOverlappingCoords([p, { ...p }, { ...p }]);
+      const uniq = new Set(out.map((c) => `${c.lat},${c.lng}`));
+      expect(uniq.size).toBe(3);
+      for (const c of out) expect(km(c, p)).toBeGreaterThan(0.1);
+    });
+
+    it("keeps clusters independent — a far branch near neither stays put", () => {
+      const gangnam = { lat: 37.4979, lng: 127.0276 };
+      const yeoksam = { lat: 37.5006, lng: 127.0364 };
+      const jamsil = { lat: 37.5133, lng: 127.1001 }; // ~6km away
+      const out = spreadOverlappingCoords([gangnam, yeoksam, jamsil]);
+      expect(out[2]).toEqual(jamsil);
     });
   });
 

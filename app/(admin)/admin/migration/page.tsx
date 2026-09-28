@@ -73,7 +73,7 @@ export default async function AdminMigrationPage() {
     >
       <p className="text-[12px] font-medium text-muted">{label}</p>
       <p
-        className={`mt-1 text-[22px] font-semibold ${
+        className={`mt-1 whitespace-nowrap text-[22px] font-semibold ${
           tone === "accent"
             ? "text-accent"
             : tone === "warn"
@@ -164,15 +164,15 @@ export default async function AdminMigrationPage() {
                 <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
                   {b.newCount}
                 </td>
-                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                <td className="px-3 py-2.5 text-[13px] whitespace-nowrap tabular-nums text-ink">
                   {won(b.legacyAmount)}
                 </td>
-                <td className="px-3 py-2.5 text-[13px] tabular-nums text-ink">
+                <td className="px-3 py-2.5 text-[13px] whitespace-nowrap tabular-nums text-ink">
                   {won(b.newAmount)}
                 </td>
                 <td className="px-3 py-2.5">
                   <span
-                    className={`inline-block rounded-chip border px-2 py-0.5 text-[12px] font-medium ${
+                    className={`inline-block whitespace-nowrap rounded-chip border px-2 py-0.5 text-[12px] font-medium ${
                       b.status === "match"
                         ? "border-slot-available-border bg-slot-available-bg text-slot-available-ink"
                         : "border-slot-conflict-border bg-slot-conflict-bg text-slot-conflict-ink"
@@ -205,7 +205,8 @@ export default async function AdminMigrationPage() {
                     {l.legacyId}
                   </span>{" "}
                   {l.branch} · {l.room} · {fmtRange(l.start, l.end)} ·{" "}
-                  {l.guest} · {won(l.amount)}
+                  {l.guest} ·{" "}
+                  <span className="whitespace-nowrap">{won(l.amount)}</span>
                 </li>
               ))}
             </ul>
@@ -234,7 +235,9 @@ export default async function AdminMigrationPage() {
                   </span>{" "}
                   {formatBranchKoreanName(b.branchName)} · {b.roomName} ·{" "}
                   {fmtRange(b.startAt, b.endAt)} · {b.guestName ?? "—"} ·{" "}
-                  {won(b.totalPrice)}
+                  <span className="whitespace-nowrap">
+                    {won(b.totalPrice)}
+                  </span>
                 </li>
               ))}
             </ul>

@@ -440,6 +440,72 @@ describe("KakaoBranchMap", () => {
     delete window.kakao;
   });
 
+  it("spreads markers for close-but-distinct branches — 강남/역삼 overlap (issue #55)", () => {
+    const positions: { lat: number; lng: number }[] = [];
+    const CustomOverlayConstructor = vi.fn(function (
+      this: unknown,
+      options: { position: { getLat: () => number; getLng: () => number } },
+    ) {
+      positions.push({
+        lat: options.position.getLat(),
+        lng: options.position.getLng(),
+      });
+      return { setMap: vi.fn() };
+    });
+
+    type KakaoMaps = NonNullable<Window["kakao"]>["maps"];
+
+    window.kakao = {
+      maps: {
+        load: (cb: () => void) => cb(),
+        LatLng: function (
+          this: { getLat: () => number; getLng: () => number },
+          lat: number,
+          lng: number,
+        ) {
+          this.getLat = () => lat;
+          this.getLng = () => lng;
+        } as unknown as KakaoMaps["LatLng"],
+        LatLngBounds: vi.fn(function (this: unknown) {
+          return { extend: vi.fn() };
+        }) as unknown as KakaoMaps["LatLngBounds"],
+        Map: vi.fn(function (this: unknown) {
+          return {
+            setCenter: vi.fn(),
+            panTo: vi.fn(),
+            setLevel: vi.fn(),
+            setBounds: vi.fn(),
+            relayout: vi.fn(),
+          };
+        }) as unknown as KakaoMaps["Map"],
+        Marker: vi.fn() as unknown as KakaoMaps["Marker"],
+        CustomOverlay: CustomOverlayConstructor as unknown as KakaoMaps["CustomOverlay"],
+        event: { addListener: vi.fn() },
+      },
+    };
+
+    // ~1.1km apart — the pill overlays overlapped at the fit-all zoom
+    render(
+      <KakaoBranchMap
+        branches={[
+          { id: "b-gangnam", name: "강남점", latitude: 37.4979, longitude: 127.0276 },
+          { id: "b-yeoksam", name: "역삼점", latitude: 37.5006, longitude: 127.0364 },
+        ]}
+        kakaoJsKey="test-key"
+      />,
+    );
+
+    expect(positions).toHaveLength(2);
+    const km =
+      Math.hypot(
+        (positions[0].lat - positions[1].lat) * 111,
+        (positions[0].lng - positions[1].lng) * 88,
+      );
+    expect(km).toBeGreaterThan(1.2);
+
+    delete window.kakao;
+  });
+
   it("keeps the fallback view when the SDK script loads but window.kakao.maps is unavailable", () => {
     render(
       <KakaoBranchMap
