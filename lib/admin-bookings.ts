@@ -1,4 +1,17 @@
-import { and, desc, eq, gt, ilike, lt, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  lt,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
 
@@ -20,13 +33,28 @@ export interface BookingFilters {
   /** inclusive KST dates, YYYY-MM-DD */
   from?: string;
   to?: string;
-  /** free-text search: guest / room / branch name or booking-id prefix */
+  /** free-text search: guest name/phone, room/branch name, booking-id prefix */
   q?: string;
+  /** server-side sort — whitelisted column keys only */
+  sort?: BookingSort;
+  dir?: "asc" | "desc";
 }
 
 import { BOOKING_STATUS_LABEL, formatKst } from "@/lib/booking-labels";
-import { formatBranchKoreanName } from "@/lib/branches";
+import { branchNameAliases, formatBranchKoreanName } from "@/lib/branches";
 export { BOOKING_STATUS_LABEL, formatKst };
+
+/** Grid columns that map to an orderable DB expression. */
+export const BOOKING_SORTS = [
+  "start",
+  "end",
+  "branch",
+  "room",
+  "guest",
+  "status",
+  "amount",
+] as const;
+export type BookingSort = (typeof BOOKING_SORTS)[number];
 
 /** Table page size; export streams the full filtered set instead. */
 export const BOOKINGS_PAGE_SIZE = 100;
@@ -79,6 +107,8 @@ export function parseBookingFilters(
   const status = first(sp.status);
   const branch = first(sp.branch);
   const q = first(sp.q)?.trim();
+  const sort = first(sp.sort);
+  const dir = first(sp.dir);
   let from = first(sp.from);
   let to = first(sp.to);
 
@@ -94,13 +124,40 @@ export function parseBookingFilters(
     from,
     to,
     q: q && q.length <= Q_MAX_LEN ? q : undefined,
+    sort: (BOOKING_SORTS as readonly string[]).includes(sort ?? "")
+      ? (sort as BookingSort)
+      : undefined,
+    dir: dir === "asc" || dir === "desc" ? dir : undefined,
   };
 }
 
+const SORT_COLS: Record<BookingSort, SQLWrapper> = {
+  start: schema.slotBookings.startAt,
+  end: schema.slotBookings.endAt,
+  branch: schema.branches.name,
+  room: schema.rooms.name,
+  guest: schema.customers.name,
+  status: schema.slotBookings.status,
+  amount: schema.slotBookings.totalPrice,
+};
+
 /**
- * Joined booking list — newest start first, `id` tiebreak so the
- * table and a separate CSV export query return identical ordering.
+ * Default order is newest start first; `sort`/`dir` reorder the *whole
+ * filtered set* server-side so the grid, pagination and the CSV export
+ * always agree. `id` is the deterministic tiebreak. Guest is a
+ * left-joined nullable column — keep NULLS LAST in both directions.
  */
+function bookingOrder(filters: BookingFilters): SQL[] {
+  const key = filters.sort ?? "start";
+  const dir = filters.dir ?? "desc";
+  const primary =
+    key === "guest"
+      ? sql`${SORT_COLS.guest} ${sql.raw(dir)} nulls last`
+      : dir === "asc"
+        ? asc(SORT_COLS[key])
+        : desc(SORT_COLS[key]);
+  return [primary, desc(schema.slotBookings.id)];
+}
 export async function fetchBookingRows(
   db: Db,
   filters: BookingFilters,
@@ -131,16 +188,20 @@ export async function fetchBookingRows(
   }
   // Any-column match: the id cast lets admins paste the 8-char prefix
   // the grid displays. `%`/`_` in q are literal (see ilikePattern).
+  // branchNameAliases covers Korean display names ("강남") for rows
+  // stored under legacy identifiers ("legacy-gangnam").
   if (filters.q) {
     const p = ilikePattern(filters.q);
-    where.push(
-      or(
-        ilike(schema.rooms.name, p),
-        ilike(schema.branches.name, p),
-        ilike(schema.customers.name, p),
-        sql`${schema.slotBookings.id}::text ilike ${p}`,
-      )!,
+    const aliases = branchNameAliases(filters.q);
+    const match = or(
+      ilike(schema.rooms.name, p),
+      ilike(schema.branches.name, p),
+      ilike(schema.customers.name, p),
+      ilike(schema.customers.phone, p),
+      sql`${schema.slotBookings.id}::text ilike ${p}`,
+      ...(aliases.length ? [inArray(schema.branches.name, aliases)] : []),
     );
+    if (match) where.push(match);
   }
 
   const rows = await db
@@ -168,7 +229,7 @@ export async function fetchBookingRows(
       eq(schema.slotBookings.customerId, schema.customers.id),
     )
     .where(where.length ? and(...where) : undefined)
-    .orderBy(desc(schema.slotBookings.startAt), desc(schema.slotBookings.id))
+    .orderBy(...bookingOrder(filters))
     .limit(opts.limit ?? BOOKINGS_EXPORT_LIMIT)
     .offset(opts.offset ?? 0);
 

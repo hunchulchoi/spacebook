@@ -64,6 +64,17 @@ describe("parseBookingFilters", () => {
     expect(parseBookingFilters({ q: ["a", "b"] }).q).toBeUndefined();
     expect(parseBookingFilters({ q: "x".repeat(101) }).q).toBeUndefined();
   });
+
+  it("accepts whitelisted sort/dir, rejects unknown values", () => {
+    const f = parseBookingFilters({ sort: "amount", dir: "asc" });
+    expect(f.sort).toBe("amount");
+    expect(f.dir).toBe("asc");
+    expect(parseBookingFilters({ sort: "bogus" }).sort).toBeUndefined();
+    expect(
+      parseBookingFilters({ sort: "amount", dir: "sideways" }).dir,
+    ).toBeUndefined();
+    expect(parseBookingFilters({ sort: ["start"] }).sort).toBeUndefined();
+  });
 });
 
 describe("ilikePattern", () => {
@@ -253,12 +264,14 @@ describe("AdminBookingsTable", () => {
     expect(empty).toContain("조건에 맞는 예약이 없습니다");
   });
 
-  it("renders a search toolbar that preserves active filters", () => {
+  it("renders a search toolbar that preserves active filters and sort", () => {
     const withSearch = renderToStaticMarkup(
       createElement(AdminBookingsTable, {
         rows: [],
-        search: {
+        controls: {
           q: "김예약",
+          sort: "amount",
+          dir: "asc",
           params: { branch: UUID, status: "confirmed", from: undefined },
         },
       }),
@@ -267,18 +280,44 @@ describe("AdminBookingsTable", () => {
     expect(withSearch).toContain('action="/admin/bookings"');
     expect(withSearch).toContain('name="q"');
     expect(withSearch).toContain('value="김예약"');
-    // current filters ride along as hidden inputs
+    // current filters + sort ride along as hidden inputs
     expect(withSearch).toContain(`value="${UUID}"`);
     expect(withSearch).toContain('name="status"');
+    expect(withSearch).toContain('name="sort"');
+    expect(withSearch).toContain('value="amount"');
     // clearing the search keeps the other filters
     expect(withSearch).toContain("검색 해제");
+  });
+
+  it("renders server-side sort links on sortable headers", () => {
+    const sorted = renderToStaticMarkup(
+      createElement(AdminBookingsTable, {
+        rows: [],
+        controls: {
+          q: "김예약",
+          sort: "start",
+          dir: "desc",
+          params: { branch: UUID, status: "confirmed" },
+        },
+      }),
+    );
+    // active column toggles to asc; filters/q ride along in the href
+    expect(sorted).toContain("sort=start");
+    expect(sorted).toContain("dir=asc");
+    expect(sorted).toContain("status=confirmed");
+    // 금액 is numeric — first click sorts descending (biggest first)
+    expect(sorted).toContain("sort=amount");
+    expect(sorted).toContain("dir=desc");
+    expect(sorted).toContain('aria-sort="descending"');
+    // 예약 ID column stays unsortable
+    expect(sorted).not.toContain("sort=id");
   });
 
   it("hides the clear-search link when no q is active", () => {
     const bare = renderToStaticMarkup(
       createElement(AdminBookingsTable, {
         rows: [],
-        search: { params: {} },
+        controls: { params: {} },
       }),
     );
     expect(bare).toContain('name="q"');
@@ -289,7 +328,7 @@ describe("AdminBookingsTable", () => {
     const evil = renderToStaticMarkup(
       createElement(AdminBookingsTable, {
         rows: [],
-        search: { q: '<img onerror="x">', params: {} },
+        controls: { q: '<img onerror="x">', params: {} },
       }),
     );
     expect(evil).not.toContain('<img onerror="x">');
@@ -315,6 +354,7 @@ run("fetchBookingRows (DB)", () => {
   let branchId: string;
   let roomId: string;
   let customerId: string;
+  let legacyBranchId: string;
 
   beforeAll(async () => {
     const [b] = await db
@@ -327,13 +367,39 @@ run("fetchBookingRows (DB)", () => {
       .values({ branchId, name: "room-m5", hourlyPrice: 10000 })
       .returning();
     roomId = r.id;
+    // legacy-named branch whose *displayed* Korean name differs from the
+    // stored one — exercises the q alias lookup
+    const [lb] = await db
+      .insert(schema.branches)
+      .values({ name: "legacy-gangnam" })
+      .returning();
+    legacyBranchId = lb.id;
+    const [lr] = await db
+      .insert(schema.rooms)
+      .values({ branchId: lb.id, name: "room-m5-legacy", hourlyPrice: 9000 })
+      .returning();
+    await db.insert(schema.slotBookings).values({
+      branchId: lb.id,
+      roomId: lr.id,
+      startAt: new Date("2031-09-01T10:00:00+09:00"),
+      endAt: new Date("2031-09-01T11:00:00+09:00"),
+      status: "confirmed",
+      partySize: 1,
+      totalPrice: 9000,
+    });
     const [c] = await db
       .insert(schema.customers)
       .values({ name: "김예약", phone: "010-5555-0001" })
       .returning();
     customerId = c.id;
 
-    const seed = (s: string, e: string, status: string, cid?: string) =>
+    const seed = (
+      s: string,
+      e: string,
+      status: string,
+      cid?: string,
+      price = 20000,
+    ) =>
       db.insert(schema.slotBookings).values({
         branchId,
         roomId,
@@ -342,18 +408,21 @@ run("fetchBookingRows (DB)", () => {
         endAt: new Date(e),
         status,
         partySize: 2,
-        totalPrice: 20000,
+        totalPrice: price,
       });
 
     await seed("2031-07-31T23:00:00+09:00", "2031-08-01T01:00:00+09:00", "confirmed", customerId); // overnight
     await seed("2031-08-01T10:00:00+09:00", "2031-08-01T12:00:00+09:00", "confirmed", customerId);
     await seed("2031-08-01T13:00:00+09:00", "2031-08-01T14:00:00+09:00", "cancelled", customerId);
-    await seed("2031-08-02T10:00:00+09:00", "2031-08-02T11:00:00+09:00", "blocked");
+    await seed("2031-08-02T10:00:00+09:00", "2031-08-02T11:00:00+09:00", "blocked", undefined, 5000);
     await seed("2031-08-05T10:00:00+09:00", "2031-08-05T11:00:00+09:00", "confirmed", customerId);
   });
 
   afterAll(async () => {
     await db.delete(schema.branches).where(eq(schema.branches.id, branchId));
+    await db
+      .delete(schema.branches)
+      .where(eq(schema.branches.id, legacyBranchId));
     await db.delete(schema.customers).where(eq(schema.customers.id, customerId));
     await client.end();
   });
@@ -447,6 +516,67 @@ run("fetchBookingRows (DB)", () => {
     expect(rows[0].status).toBe("cancelled");
   });
 
+  it("q searches the customer phone too", async () => {
+    const rows = await fetchBookingRows(db, { branchId, q: "5555-0001" });
+    expect(rows.length).toBe(4);
+  });
+
+  it("q matches the displayed Korean branch name via legacy aliases", async () => {
+    // stored name is "legacy-gangnam", the grid shows "강남점"
+    const rows = await fetchBookingRows(db, { q: "강남" });
+    expect(rows.some((r) => r.branchName === "legacy-gangnam")).toBe(true);
+  });
+
+  it("q composes with the KST date range", async () => {
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      q: "김예약",
+      from: "2031-08-01",
+      to: "2031-08-01",
+    });
+    expect(rows.length).toBe(3); // overnight + 10:00 + 13:00 cancelled
+  });
+
+  it("sorts the whole filtered set server-side", async () => {
+    const byAmount = await fetchBookingRows(db, {
+      branchId,
+      sort: "amount",
+      dir: "asc",
+    });
+    expect(byAmount.map((r) => r.totalPrice)).toEqual([
+      5000, 20000, 20000, 20000, 20000,
+    ]);
+    const byAmountDesc = await fetchBookingRows(db, {
+      branchId,
+      sort: "amount",
+      dir: "desc",
+    });
+    expect(byAmountDesc.at(-1)!.totalPrice).toBe(5000);
+    const byStart = await fetchBookingRows(db, {
+      branchId,
+      sort: "start",
+      dir: "asc",
+    });
+    expect(
+      byStart[0].startAt.getTime() < byStart.at(-1)!.startAt.getTime(),
+    ).toBe(true);
+  });
+
+  it("guest sort keeps the null-guest blocked row last both ways", async () => {
+    const ascRows = await fetchBookingRows(db, {
+      branchId,
+      sort: "guest",
+      dir: "asc",
+    });
+    const descRows = await fetchBookingRows(db, {
+      branchId,
+      sort: "guest",
+      dir: "desc",
+    });
+    expect(ascRows.at(-1)!.guestName).toBeNull();
+    expect(descRows.at(-1)!.guestName).toBeNull();
+  });
+
   it("paginates deterministically — no overlap, no drops", async () => {
     const p1 = await fetchBookingRows(
       db,
@@ -492,5 +622,33 @@ run("fetchBookingRows (DB)", () => {
       to: "2031-08-02",
     });
     expect(body).toBe(bookingsToCsv(rows));
+  });
+
+  it("AC: export honours q and the requested sort order", async () => {
+    const { GET } = await import(
+      "@/app/(admin)/admin/bookings/export/route"
+    );
+    const res = await GET(
+      new Request(
+        `http://t/admin/bookings/export?branch=${branchId}&q=김예약&sort=amount&dir=asc`,
+      ),
+    );
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const body = new TextDecoder().decode(buf.subarray(3));
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      q: "김예약",
+      sort: "amount",
+      dir: "asc",
+    });
+    expect(rows.length).toBe(4);
+    expect(body).toBe(bookingsToCsv(rows));
+    // ascending amounts, just like the grid shows
+    const amounts = body
+      .trimEnd()
+      .split(/\r\n/)
+      .slice(1)
+      .map((l) => Number(l.split(",").at(-1)));
+    expect(amounts).toEqual([...amounts].sort((a, b) => a - b));
   });
 });

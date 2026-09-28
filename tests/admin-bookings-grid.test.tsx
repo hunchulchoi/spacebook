@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, cleanup } from "@testing-library/react";
 import { createElement } from "react";
 import { AdminBookingsTable } from "@/components/admin-bookings-table";
 import type { AdminBookingRow } from "@/components/admin-bookings-table";
@@ -52,38 +52,49 @@ describe("AdminBookingsTable — tanstack grid", () => {
     expect(firstCol(2)).toEqual(["A룸", "B룸", "C룸"]);
   });
 
-  it("sorts a column ascending then descending on header clicks", () => {
-    render(createElement(AdminBookingsTable, { rows: ROWS }));
-    const startHeader = screen.getByRole("button", { name: /^시작/ });
-
-    fireEvent.click(startHeader); // asc
-    expect(firstCol(3)).toEqual([
-      "2030-01-09 10:00",
-      "2030-01-10 09:00",
-      "2030-01-11 14:00",
-    ]);
-
-    fireEvent.click(startHeader); // desc
-    expect(firstCol(3)).toEqual([
-      "2030-01-11 14:00",
-      "2030-01-10 09:00",
-      "2030-01-09 10:00",
-    ]);
+  it("header links request a server-side sort that preserves filters", () => {
+    render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: {
+          sort: "start",
+          dir: "desc",
+          q: "김",
+          params: { status: "confirmed", branch: "b-uuid" },
+        },
+      }),
+    );
+    // active column toggles to the opposite direction, params ride along
+    const startLink = screen.getByRole("link", { name: /^시작/ });
+    const href = startLink.getAttribute("href")!;
+    expect(href).toContain("sort=start");
+    expect(href).toContain("dir=asc");
+    expect(href).toContain("status=confirmed");
+    expect(href).toContain("q=");
+    // first click on another column sorts ascending
+    const roomLink = screen.getByRole("link", { name: /^룸/ });
+    expect(roomLink.getAttribute("href")).toContain("dir=asc");
+    // numeric column sorts descending on the first click
+    const amountLink = screen.getByRole("link", { name: /^금액/ });
+    expect(amountLink.getAttribute("href")).toContain("dir=desc");
   });
 
   it("exposes aria-sort on the active column header", () => {
-    render(createElement(AdminBookingsTable, { rows: ROWS }));
-    const amount = screen.getByRole("button", { name: /^금액/ });
-    // numeric columns sort descending on the first click (tanstack default)
-    fireEvent.click(amount);
-    const th = document.querySelector(
-      'th[aria-sort="descending"], th[aria-sort="ascending"]',
+    render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: { sort: "amount", dir: "desc", params: {} },
+      }),
     );
+    const th = document.querySelector('th[aria-sort="descending"]');
     expect(th).not.toBeNull();
-    expect(firstCol(7)).toEqual(["50,000원", "30,000원", "10,000원"]);
-    // second click flips to ascending
-    fireEvent.click(amount);
-    expect(firstCol(7)).toEqual(["10,000원", "30,000원", "50,000원"]);
+    // rows render in the server-provided order — no client reordering
+    expect(firstCol(7)).toEqual(["30,000원", "10,000원", "50,000원"]);
+  });
+
+  it("keeps headers plain when no controls are provided", () => {
+    render(createElement(AdminBookingsTable, { rows: ROWS }));
+    expect(screen.queryByRole("link", { name: /^시작/ })).toBeNull();
   });
 
   it("admin nav hides the 데이터 대사 page", () => {

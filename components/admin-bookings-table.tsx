@@ -1,13 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import {
   createColumnHelper,
   flexRender,
   getCoreRowModel,
-  getSortedRowModel,
   useReactTable,
-  type SortingState,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import type { BookingStatus } from "@/db/schema";
@@ -26,6 +23,21 @@ export interface AdminBookingRow {
   amount: number;
 }
 
+/**
+ * Server-side grid controls — when provided, the toolbar search form
+ * and sortable header links re-query /admin/bookings carrying every
+ * active filter along (so searching/sorting never drops them).
+ * `params` holds the non-search filters: branch/status/from/to.
+ */
+export interface AdminBookingsControls {
+  q?: string;
+  /** active sort key; undefined = default `start` */
+  sort?: string;
+  /** undefined = default `desc` */
+  dir?: "asc" | "desc";
+  params?: Record<string, string | undefined>;
+}
+
 const STATUS_BADGE_CLS: Record<BookingStatus, string> = {
   confirmed: "border-slot-booked-border bg-slot-booked-bg text-slot-booked-ink",
   in_use: "border-slot-inuse-border bg-slot-inuse-bg text-slot-inuse-ink",
@@ -36,6 +48,19 @@ const STATUS_BADGE_CLS: Record<BookingStatus, string> = {
 const TH =
   "px-3 py-2 text-left text-[12px] font-medium text-muted whitespace-nowrap";
 const TD = "px-3 py-2.5 text-[13px] text-ink whitespace-nowrap";
+
+/** Column ids that map to a server-sortable key (matches BOOKING_SORTS). */
+const SORTABLE = new Set([
+  "branch",
+  "room",
+  "start",
+  "end",
+  "guest",
+  "status",
+  "amount",
+]);
+/** First-click direction per column — numeric columns sort desc first. */
+const FIRST_DIR: Record<string, "asc" | "desc"> = { amount: "desc" };
 
 const col = createColumnHelper<AdminBookingRow>();
 
@@ -50,13 +75,13 @@ const columns = [
         {c.getValue().slice(0, 8)}
       </span>
     ),
-    enableSorting: false,
   }),
   col.accessor("branchName", {
+    id: "branch",
     header: "지점",
     cell: (c) => formatBranchKoreanName(c.getValue()),
   }),
-  col.accessor("roomName", { header: "룸" }),
+  col.accessor("roomName", { id: "room", header: "룸" }),
   col.accessor("start", {
     header: "시작",
     cell: (c) => <span className="font-mono text-[12px]">{c.getValue()}</span>,
@@ -90,46 +115,47 @@ const columns = [
   }),
 ];
 
-/**
- * Server-side search state — when provided, the grid header shows a
- * GET form that re-queries /admin/bookings carrying every active
- * filter along as hidden inputs (so searching never drops them).
- */
-export interface AdminBookingsSearch {
-  q?: string;
-  params?: Record<string, string | undefined>;
-}
-
 export function AdminBookingsTable({
   rows,
-  search,
+  controls,
 }: {
   rows: AdminBookingRow[];
-  search?: AdminBookingsSearch;
+  controls?: AdminBookingsControls;
 }) {
-  const [sorting, setSorting] = useState<SortingState>([]);
   const table = useReactTable({
     data: rows,
     columns,
-    state: { sorting },
-    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
   });
 
-  const clearHref = (() => {
-    if (!search?.q) return "";
+  const gridHref = (over: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(search.params ?? {})) {
-      if (v) p.set(k, v);
-    }
+    const merged: Record<string, string | undefined> = {
+      ...(controls?.params ?? {}),
+      q: controls?.q,
+      ...over,
+    };
+    for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const s = p.toString();
     return `/admin/bookings${s ? `?${s}` : ""}`;
-  })();
+  };
+
+  const activeSort = controls?.sort ?? "start";
+  const activeDir = controls?.dir ?? "desc";
+  const sortHref = (key: string) =>
+    gridHref({
+      sort: key,
+      dir:
+        activeSort === key
+          ? activeDir === "asc"
+            ? "desc"
+            : "asc"
+          : (FIRST_DIR[key] ?? "asc"),
+    });
 
   return (
     <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-      {search && (
+      {controls && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
           <form
             method="get"
@@ -137,7 +163,11 @@ export function AdminBookingsTable({
             role="search"
             className="flex items-center gap-2"
           >
-            {Object.entries(search.params ?? {}).map(([k, v]) =>
+            {Object.entries({
+              ...(controls.params ?? {}),
+              sort: controls.sort,
+              dir: controls.dir,
+            }).map(([k, v]) =>
               v ? (
                 <input key={k} type="hidden" name={k} value={v} />
               ) : null,
@@ -145,8 +175,8 @@ export function AdminBookingsTable({
             <input
               type="search"
               name="q"
-              defaultValue={search.q}
-              placeholder="예약자 · 룸 · 지점 · 예약 ID 검색"
+              defaultValue={controls.q}
+              placeholder="예약자 · 전화 · 룸 · 지점 · 예약 ID 검색"
               aria-label="예약 검색"
               className="w-64 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] text-ink placeholder:text-muted"
             />
@@ -158,9 +188,9 @@ export function AdminBookingsTable({
               검색
             </button>
           </form>
-          {search.q && (
+          {controls.q && (
             <a
-              href={clearHref}
+              href={gridHref({ q: undefined })}
               className="rounded-control px-2 py-1.5 text-[13px] text-muted hover:text-ink"
             >
               검색 해제
@@ -174,7 +204,9 @@ export function AdminBookingsTable({
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id} className="border-b border-border">
               {hg.headers.map((h) => {
-                const sorted = h.column.getIsSorted();
+                const key = h.column.id;
+                const sortable = Boolean(controls) && SORTABLE.has(key);
+                const active = sortable && activeSort === key;
                 const right =
                   (h.column.columnDef.meta as { align?: string } | undefined)
                     ?.align === "right";
@@ -183,32 +215,35 @@ export function AdminBookingsTable({
                     key={h.id}
                     scope="col"
                     aria-sort={
-                      sorted === "asc"
-                        ? "ascending"
-                        : sorted === "desc"
-                          ? "descending"
-                          : undefined
+                      active
+                        ? activeDir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
                     }
                     className={`${TH} ${right ? "text-right" : ""}`}
                   >
-                    {h.column.getCanSort() ? (
-                      <button
-                        type="button"
-                        onClick={h.column.getToggleSortingHandler()}
-                        className={`inline-flex items-center gap-1 ${right ? "flex-row-reverse" : ""} font-medium text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent`}
+                    {sortable ? (
+                      <a
+                        href={sortHref(key)}
+                        className={`inline-flex items-center gap-1 ${right ? "flex-row-reverse" : ""} font-medium hover:text-ink focus-visible:outline-2 focus-visible:outline-accent ${
+                          active ? "text-ink" : "text-muted"
+                        }`}
                       >
                         {flexRender(h.column.columnDef.header, h.getContext())}
-                        {sorted === "asc" ? (
-                          <ArrowUp className="h-3 w-3" aria-hidden />
-                        ) : sorted === "desc" ? (
-                          <ArrowDown className="h-3 w-3" aria-hidden />
+                        {active ? (
+                          activeDir === "asc" ? (
+                            <ArrowUp className="h-3 w-3" aria-hidden />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" aria-hidden />
+                          )
                         ) : (
                           <ChevronsUpDown
                             className="h-3 w-3 opacity-40"
                             aria-hidden
                           />
                         )}
-                      </button>
+                      </a>
                     ) : (
                       flexRender(h.column.columnDef.header, h.getContext())
                     )}

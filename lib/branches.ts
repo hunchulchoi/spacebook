@@ -70,6 +70,15 @@ export const SEOUL_CENTER_COORDINATES = {
   lng: 126.977969,
 };
 
+/** Legacy English identifiers → displayed Korean branch names. */
+const BRANCH_KO_NAMES: Record<string, string> = {
+  "spacebook-seed-gangnam": "강남점",
+  "legacy-gangnam": "강남점",
+  "legacy-jamsil": "잠실점",
+  "legacy-hongdae": "홍대점",
+  "legacy-yeoksam": "역삼점",
+};
+
 /**
  * Maps legacy English identifiers to clean Korean branch names.
  * If the input is already Korean or not a known legacy key, it returns it as is.
@@ -77,22 +86,19 @@ export const SEOUL_CENTER_COORDINATES = {
 export function formatBranchKoreanName(name: string): string {
   if (!name) return "";
   const trimmed = name.trim();
-  const lower = trimmed.toLowerCase();
+  return BRANCH_KO_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
 
-  if (lower === "spacebook-seed-gangnam" || lower === "legacy-gangnam") {
-    return "강남점";
-  }
-  if (lower === "legacy-jamsil") {
-    return "잠실점";
-  }
-  if (lower === "legacy-hongdae") {
-    return "홍대점";
-  }
-  if (lower === "legacy-yeoksam") {
-    return "역삼점";
-  }
-
-  return trimmed;
+/**
+ * Raw DB branch names whose displayed Korean name contains `q` —
+ * lets an admin search "강남" and hit a row stored as "legacy-gangnam".
+ */
+export function branchNameAliases(q: string): string[] {
+  const needle = q.trim();
+  if (!needle) return [];
+  return Object.keys(BRANCH_KO_NAMES).filter((raw) =>
+    BRANCH_KO_NAMES[raw].includes(needle),
+  );
 }
 
 /**
