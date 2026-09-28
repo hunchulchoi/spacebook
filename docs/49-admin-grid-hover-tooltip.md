@@ -13,8 +13,9 @@
 
 `components/admin-day-grid.tsx`
 
-- `tip` state 추가: `{ cell, roomName, x, top, bottom }` — hover/포커 중인
-  셀의 정보와 앵커 좌표.
+- `tip` state 추가: `{ roomId, startMs, x, top, bottom }` — hover/포커 중인
+  셀의 식별자와 앵커 좌표. cell 객체가 아닌 식별자를 저장해 렌더 시
+  `rows`에서 최신 셀을 재조회한다(폴링 갱신 후 stale 표시 방지).
 - `anchorTip()`: `getBoundingClientRect()`로 셀 위치를 잡고 툴팁을
   **fixed 포지셔닝**으로 렌더. 그리드가 `overflow-x-auto` 컨테이너라
   셀 안에 absolute로 넣는 CSS 툴팁은 첫/마지막 행에서 잘리기 때문.
@@ -23,9 +24,12 @@
     기존처럼 `hoverMs`(고스트 프리뷰)만 갱신하고 툴팁은 건너뜀.
   - `onPointerLeave` / `onBlur` / `onClick` — 툴팁 해제.
   - `onFocus` — 키보드 탐색(그리드 roving focus)에서도 동일하게 표시.
-- 그리드 래퍼 `onScroll` — 가로 스크롤 시 툴팁 해제(좌표 어긋남 방지).
+- window `scroll`(capture — 중첩 스크롤 컨테이너 포함)·`resize` 시
+  툴팁 해제(좌표 어긋남 방지). `pointercancel`·`Escape`·컴포넌트
+  이탈 시에도 해제.
 - 드래그 시작(6px threshold 통과) 시 `setTip(null)` — 드래그 프리뷰와
-  툴팁이 겹치지 않게 함. 렌더 조건도 `tip && !drag`.
+  툴팁이 겹치지 않게 함. 렌더 조건은
+  `tip && !drag && !overlayOpen` (드로어/모달과 동시 표시 금지).
 
 ### 툴팁 내용
 
@@ -37,7 +41,7 @@
 | available / closed | 룸명·상태 / 셀 시간대 |
 
 - 위치: 셀 위쪽(`top > 110px`일 때), 뷰포트 상단에 가까우면 아래쪽으로
-  플립. 좌우는 ±100px로 클램프해 화면 밖으로 나가지 않게 함.
+  플립. 좌우는 ±128px(툴팁 반폭+여백)로 클램프해 가장자리 잘림 방지.
 - `pointer-events-none` — 툴팁이 드래그/클릭을 가로채지 않음.
 - `role="tooltip"`, 테마 토큰(`bg-surface`, `border-border`,
   `shadow-modal` 등)만 사용.
