@@ -46,6 +46,27 @@ describe("SiteNav", () => {
     expect(html).toContain("어드민");
   });
 
+  it("opens the admin link in a named window, other links in place", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
+    );
+    // named target — first click opens a new window, later clicks reuse it
+    const admin = CUSTOMER_NAV.find((i) => i.label === "어드민");
+    expect(admin?.target).toBe("spacebook-admin");
+    const adminLinks = [
+      ...html.matchAll(/<a[^>]*href="\/admin"[^>]*>/g),
+    ].map((m) => m[0]);
+    // desktop header + mobile tab bar, attribute order agnostic
+    expect(adminLinks).toHaveLength(2);
+    for (const a of adminLinks) {
+      expect(a).toContain('target="spacebook-admin"');
+    }
+    // other nav links stay in the current window
+    expect(html.match(/<a[^>]*href="\/book"[^>]*target=/g)).toBeNull();
+    // and the new-window behaviour is announced
+    expect(html).toContain("새 창");
+  });
+
   it("renders all customer nav items as links", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
