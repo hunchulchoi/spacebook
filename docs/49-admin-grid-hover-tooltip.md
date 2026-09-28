@@ -44,8 +44,28 @@
 
 ## 테스트
 
-`tests/admin-grid-interaction.test.tsx`에 3건 추가:
+`tests/admin-grid-interaction.test.tsx`에 7건 추가:
 
 1. 예약 셀 hover → 툴팁에 룸명·시간대·예약자·인원·금액, leave 시 해제
 2. 빈 셀 hover → 룸명·셀 시간대·"예약 가능"
 3. 드래그 진행 중 pointerEnter → 툴팁 미표시
+4. 열린 툴팁 해제 경로 — 드래그 시작·scroll·Escape·pointercancel
+5. 상세 드로어가 열리면 툴팁 미표시
+6. 데이터 갱신(rerender) 후 툴팁이 최신 셀을 재조회 — stale 없음
+7. buffer(청소 버퍼)·blocked(차단 사유) 셀 툴팁 내용
+
+## 3-에이전트 리뷰 반영 (codex / cursor-agent / agy)
+
+- **stale 데이터(높음)**: 툴팁이 cell 객체를 보관해 폴링 갱신 후에도
+  옛 정보 표시 → `roomId+startMs`만 저장하고 렌더 시 `rows`에서
+  live 조회. 셀이 사라지면 툴팁도 숨김.
+- **드로어 겹침(높음)**: 툴팁 z-50 > 드로어 z-40 → 오버레이
+  (selected/createAt/confirmMove/cancelTarget/extendTarget/emgRoom)
+  열림 시 툴팁 억제 + 알림 클릭 핸들러에서 해제.
+- **스크롤/resize 어긋남**: 그리드 가로 스크롤만 해제하던 것을 window
+  scroll(capture, 중첩 스크롤 포함)·resize 리스너로 확장.
+- **고착 경로**: `pointercancel`·`Escape`·컴포넌트 `onPointerLeave`에도
+  `setTip(null)` 추가.
+- **가장자리 클리핑**: 좌우 클램프 100px → 툴팁 반폭+여백 128px,
+  `window.innerWidth` 폴백 포함.
+- **a11y**: 툴팁 `id="grid-cell-tip"`와 셀 `aria-describedby` 연결.
