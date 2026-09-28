@@ -105,6 +105,12 @@ describe("AdminDayGrid", () => {
     expect(allBranchHtml).toContain("B룸 09:00 예약 가능");
   });
 
+  it("mobile header wraps instead of overlapping (issue #47)", () => {
+    // 제목·알림·날짜 컨트롤이 한 줄 flex로 겹치던 회귀 방지
+    expect(html).toContain("flex-wrap");
+    expect(html).toMatch(/<h1[^>]*break-keep[^>]*>실시간 타임그리드/);
+  });
+
   it("no raw palette classes, no native dialogs", () => {
     expect(html).not.toMatch(
       /(text|bg|border|ring|outline)-(white|black|gray|stone|red|orange|amber|yellow|green|blue|indigo|purple|pink|teal)-\d/,

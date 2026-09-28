@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { RoomCard, type RoomCardData } from "@/components/room-card";
 import { availabilityOf } from "@/lib/availability";
+import { remainingFreeRunMs } from "@/lib/room-search";
 
 const room: RoomCardData = {
   id: "r1",
@@ -143,14 +144,80 @@ describe("RoomCard client fallback behavior", () => {
 });
 
 describe("availabilityOf", () => {
-  it("priority: blocked > in_use > confirmed > available", () => {
-    expect(availabilityOf([])).toBe("available");
-    expect(availabilityOf([{ status: "confirmed" }])).toBe("booked");
+  it("priority: blocked > in_use > free-run > booked (issue #50)", () => {
+    // nothing left to book today → 예약 완료
+    expect(availabilityOf([], false)).toBe("booked");
+    expect(availabilityOf([{ status: "confirmed" }], false)).toBe("booked");
+    // a confirmed booking covers now but evening slots remain → 예약 가능
+    expect(availabilityOf([{ status: "confirmed" }])).toBe("available");
+    // now-overlapping statuses still win regardless of remaining time
     expect(
       availabilityOf([{ status: "confirmed" }, { status: "in_use" }]),
     ).toBe("in_use");
     expect(
       availabilityOf([{ status: "in_use" }, { status: "blocked" }]),
     ).toBe("blocked");
+  });
+});
+
+describe("remainingFreeRunMs", () => {
+  const H = 3600_000;
+  // KST midnight for an arbitrary day (UTC ms)
+  const day = Date.UTC(2030, 5, 10, 15); // 2030-06-11 00:00 KST
+  const at = (h: number) => day + h * H;
+
+  it("true when a ≥2h run remains after the current booking", () => {
+    expect(
+      remainingFreeRunMs({
+        dayStartMs: day,
+        openHour: 9,
+        closeHour: 22,
+        nowMs: at(18),
+        bookings: [{ start: at(14), end: at(20), status: "confirmed" }],
+        bufferMin: 0,
+      }),
+    ).toBe(true);
+  });
+
+  it("false when the rest of the day is fully booked", () => {
+    expect(
+      remainingFreeRunMs({
+        dayStartMs: day,
+        openHour: 9,
+        closeHour: 22,
+        nowMs: at(18),
+        bookings: [
+          { start: at(9), end: at(16), status: "confirmed" },
+          { start: at(16), end: at(22), status: "confirmed" },
+        ],
+        bufferMin: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it("cleaning buffer can consume the last free run", () => {
+    expect(
+      remainingFreeRunMs({
+        dayStartMs: day,
+        openHour: 9,
+        closeHour: 22,
+        nowMs: at(18),
+        bookings: [{ start: at(14), end: at(21), status: "confirmed" }],
+        bufferMin: 30,
+      }),
+    ).toBe(false);
+  });
+
+  it("false after the room's close time", () => {
+    expect(
+      remainingFreeRunMs({
+        dayStartMs: day,
+        openHour: 9,
+        closeHour: 22,
+        nowMs: at(23),
+        bookings: [],
+        bufferMin: 0,
+      }),
+    ).toBe(false);
   });
 });

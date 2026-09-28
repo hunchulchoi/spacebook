@@ -537,9 +537,9 @@ export function AdminDayGrid(props: AdminDayGridProps) {
       onPointerLeave={() => setTip(null)}
     >
 
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
-        <div className="flex items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h1 className="break-keep text-[22px] font-semibold text-ink">실시간 타임그리드</h1>
+        <div className="flex flex-wrap items-center gap-2">
           {notifPerm === "default" && !permRequested && (
             <button
               type="button"
@@ -555,7 +555,7 @@ export function AdminDayGrid(props: AdminDayGridProps) {
             </button>
           )}
           {notifPerm === "denied" && (
-            <span className="text-[12px] text-muted">
+            <span className="break-keep text-[12px] text-muted">
               알림 차단됨 — 브라우저 설정에서 허용
             </span>
           )}

@@ -319,8 +319,8 @@ export function KakaoBranchMap({
       className={`rounded-card border border-border bg-surface shadow-card overflow-hidden transition-all ${className}`}
     >
       {/* Header bar */}
-      <div className="flex items-center justify-between border-b border-border/80 px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 border-b border-border/80 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-accent">
             <svg
               aria-hidden="true"
@@ -346,7 +346,7 @@ export function KakaoBranchMap({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {/* Refit the viewport so every branch marker is visible again
               after the user pans or selects a marker */}
           <button
@@ -355,7 +355,7 @@ export function KakaoBranchMap({
               if (!isExpanded) setIsExpanded(true);
               fitAllBranches();
             }}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
           >
             <svg
               aria-hidden="true"
@@ -379,7 +379,7 @@ export function KakaoBranchMap({
             onClick={() => setIsExpanded(!isExpanded)}
             aria-expanded={isExpanded}
             aria-controls={`map-body-${containerId}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-canvas px-3 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
           >
             <span>{isExpanded ? "지도 접기" : "지도 펼치기"}</span>
             <svg

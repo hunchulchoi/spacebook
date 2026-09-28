@@ -90,6 +90,35 @@ export function hasFreeRunMs(
   return window.to - cursor >= minMs;
 }
 
+/** ≥`minMs` contiguous free run left in the room's remaining window
+ *  today — the room list badge uses this so "예약 완료" only shows when
+ *  nothing bookable is left (issue #50). */
+export function remainingFreeRunMs({
+  dayStartMs,
+  openHour,
+  closeHour,
+  nowMs,
+  bookings,
+  bufferMin,
+  minMs = 2 * H,
+}: {
+  dayStartMs: number;
+  openHour: number;
+  closeHour: number;
+  nowMs: number;
+  bookings: SearchBooking[];
+  bufferMin: number;
+  minMs?: number;
+}): boolean {
+  const win = roomDayWindowMs(dayStartMs, openHour, closeHour);
+  return hasFreeRunMs(
+    { from: Math.max(win.from, nowMs), to: win.to },
+    bookings,
+    bufferMin,
+    minMs,
+  );
+}
+
 /** Client-visible filters shared by the search route and its tests. */
 export interface RoomFilters {
   q?: string;

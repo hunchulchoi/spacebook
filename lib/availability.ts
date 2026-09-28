@@ -55,12 +55,15 @@ export function listRoomBookings(db: Db, roomId: string, from: Date, to: Date) {
     );
 }
 
-/** Room list badge availability from bookings overlapping "now". */
+/** Room list badge availability. `statuses` are bookings overlapping
+ *  "now" (blocked/in_use still win); `remainingFree` says whether a
+ *  ≥2h run is left today — "예약 완료" only when nothing is bookable. */
 export function availabilityOf(
   statuses: { status: string }[],
+  remainingFree = true,
 ): RoomAvailability {
   if (statuses.some((b) => b.status === "blocked")) return "blocked";
   if (statuses.some((b) => b.status === "in_use")) return "in_use";
-  if (statuses.some((b) => b.status === "confirmed")) return "booked";
+  if (!remainingFree) return "booked";
   return "available";
 }

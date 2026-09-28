@@ -368,5 +368,7 @@ runPage("AdminMigrationPage (DB)", () => {
     // Warm Ops / UX constraints: no native dialogs, no raw palette classes.
     expect(html).not.toMatch(/alert\(|confirm\(|prompt\(/);
     expect(html).not.toMatch(/bg-(red|blue|green|purple|indigo)-\d/);
+    // 지점명 셀은 nowrap — 모바일에서 한 글자씩 끊기던 회귀 (issue #49)
+    expect(html).toMatch(/<td[^>]*whitespace-nowrap[^>]*>/);
   });
 });

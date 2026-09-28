@@ -1,4 +1,4 @@
-import { asc, and, lte, gt, ne, inArray } from "drizzle-orm";
+import { asc, and, lt, gt, ne, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { createDb, schema } from "@/db";
 import {
@@ -7,7 +7,8 @@ import {
 } from "@/components/branch-explorer";
 import { type CatalogRoomItem } from "@/components/book-room-catalog";
 import { assignBranchSlugs, findBranchBySlug } from "@/lib/branches";
-import { availabilityOf } from "@/lib/availability";
+import { availabilityOf, kstDayStarts } from "@/lib/availability";
+import { remainingFreeRunMs } from "@/lib/room-search";
 
 export const dynamic = "force-dynamic";
 
@@ -58,19 +59,25 @@ export default async function BranchPage({
   }
 
   const now = new Date();
+  // today's KST window (+48h covers overnight tails) — the badge needs
+  // the whole day, not just bookings overlapping "now" (issue #50)
+  const dayStartMs = kstDayStarts(now, 1)[0];
+  const dayEndMs = dayStartMs + 48 * 3600_000;
   const roomIds = allRooms.map((r) => r.id);
-  const activeBookings = roomIds.length
+  const dayBookings = roomIds.length
     ? await db
         .select({
           roomId: schema.slotBookings.roomId,
           status: schema.slotBookings.status,
+          startAt: schema.slotBookings.startAt,
+          endAt: schema.slotBookings.endAt,
         })
         .from(schema.slotBookings)
         .where(
           and(
             inArray(schema.slotBookings.roomId, roomIds),
-            lte(schema.slotBookings.startAt, now),
-            gt(schema.slotBookings.endAt, now),
+            lt(schema.slotBookings.startAt, new Date(dayEndMs)),
+            gt(schema.slotBookings.endAt, new Date(dayStartMs)),
             ne(schema.slotBookings.status, "cancelled"),
           ),
         )
@@ -97,7 +104,26 @@ export default async function BranchPage({
       amenities: r.amenities,
       bufferMinutes: r.bufferMinutes,
       availability: availabilityOf(
-        activeBookings.filter((b) => b.roomId === r.id),
+        dayBookings.filter(
+          (b) =>
+            b.roomId === r.id &&
+            b.startAt.getTime() <= now.getTime() &&
+            b.endAt.getTime() > now.getTime(),
+        ),
+        remainingFreeRunMs({
+          dayStartMs,
+          openHour: hours?.open ?? 9,
+          closeHour: hours?.close ?? 22,
+          nowMs: now.getTime(),
+          bookings: dayBookings
+            .filter((b) => b.roomId === r.id)
+            .map((b) => ({
+              start: b.startAt.getTime(),
+              end: b.endAt.getTime(),
+              status: b.status,
+            })),
+          bufferMin: r.bufferMinutes ?? 0,
+        }),
       ),
     });
   }

@@ -76,6 +76,16 @@ describe("KakaoBranchMap", () => {
     expect(screen.getByText("선택된 지점: 강남점")).toBeDefined();
   });
 
+  it("header buttons don't break vertically on narrow screens (issue #48)", () => {
+    render(<KakaoBranchMap branches={MOCK_BRANCHES} />);
+    for (const name of ["전체지점", "지도 접기"]) {
+      const btn = screen.getByRole("button", { name });
+      // whitespace-nowrap keeps multi-word labels on one line —
+      // without it Korean labels collapse one char per line at ~390px
+      expect(btn.className).toContain("whitespace-nowrap");
+    }
+  });
+
   it("calls onSelectBranch when another branch marker is clicked", () => {
     const handleSelect = vi.fn();
     render(

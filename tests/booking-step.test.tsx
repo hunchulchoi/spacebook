@@ -30,6 +30,20 @@ describe("BookingStep", () => {
     expect(html).toContain("Overnight 패키지");
   });
 
+  it("mode buttons keep labels unbroken and content clears the bottom bar (issue #46)", () => {
+    // 예약 방식 버튼은 단어 중간에 끊기지 않는다 (Overnight 패/키지 방지)
+    const toggle = html.match(
+      /<div[^>]*aria-label="예약 방식"[^>]*>([\s\S]*?)<\/div>/,
+    )?.[1] ?? "";
+    expect(toggle).not.toBe("");
+    for (const btn of toggle.matchAll(/<button[^>]*>/g)) {
+      expect(btn[0]).toContain("break-keep");
+    }
+    // 하단 고정 요약 바(탭 48px + 바 ~80px)보다 큰 하단 패딩 —
+    // pb-28(112px)은 사유 문구 끝이 영구적으로 가려졌다
+    expect(html).toMatch(/pb-(3[6-9]|[4-9]\d)/);
+  });
+
   it("renders today/tomorrow toggle", () => {
     expect(html).toContain("오늘");
     expect(html).toContain("내일");

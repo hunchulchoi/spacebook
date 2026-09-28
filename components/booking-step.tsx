@@ -675,7 +675,7 @@ export function BookingStep({
       : null;
 
   return (
-    <div className="space-y-6 pb-28">
+    <div className="space-y-6 pb-36">
       <div>
         <h1 className="text-[22px] font-semibold text-ink">{roomName}</h1>
         <p className="mt-1 text-[13px] text-muted">
@@ -702,7 +702,7 @@ export function BookingStep({
                   setNote(null);
                   setTooShort(false);
                 }}
-                className={`min-h-[44px] flex-1 rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                className={`min-h-[44px] flex-1 break-keep rounded-chip border px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
                   blocked
                     ? "cursor-not-allowed border-border bg-slot-blocked-bg text-slot-blocked-ink"
                     : mode === m
