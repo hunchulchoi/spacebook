@@ -70,8 +70,8 @@ export const SEOUL_CENTER_COORDINATES = {
   lng: 126.977969,
 };
 
-/** Legacy English identifiers → displayed Korean branch names. */
-const BRANCH_KO_NAMES: Record<string, string> = {
+/** Legacy English identifiers (lowercased) → displayed Korean branch names. */
+export const BRANCH_KO_NAMES: Record<string, string> = {
   "spacebook-seed-gangnam": "강남점",
   "legacy-gangnam": "강남점",
   "legacy-jamsil": "잠실점",

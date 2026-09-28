@@ -92,6 +92,26 @@ describe("AdminBookingsTable — tanstack grid", () => {
     expect(firstCol(7)).toEqual(["30,000원", "10,000원", "50,000원"]);
   });
 
+  it("clear-search keeps the filters and the current sort", () => {
+    render(
+      createElement(AdminBookingsTable, {
+        rows: ROWS,
+        controls: {
+          q: "김",
+          sort: "amount",
+          dir: "desc",
+          params: { status: "confirmed" },
+        },
+      }),
+    );
+    const clear = screen.getByRole("link", { name: "검색 해제" });
+    const href = clear.getAttribute("href")!;
+    expect(href).not.toContain("q=");
+    expect(href).toContain("status=confirmed");
+    expect(href).toContain("sort=amount");
+    expect(href).toContain("dir=desc");
+  });
+
   it("keeps headers plain when no controls are provided", () => {
     render(createElement(AdminBookingsTable, { rows: ROWS }));
     expect(screen.queryByRole("link", { name: /^시작/ })).toBeNull();

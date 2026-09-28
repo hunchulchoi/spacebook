@@ -354,7 +354,7 @@ run("fetchBookingRows (DB)", () => {
   let branchId: string;
   let roomId: string;
   let customerId: string;
-  let legacyBranchId: string;
+  const legacyBranchIds: string[] = [];
 
   beforeAll(async () => {
     const [b] = await db
@@ -367,26 +367,34 @@ run("fetchBookingRows (DB)", () => {
       .values({ branchId, name: "room-m5", hourlyPrice: 10000 })
       .returning();
     roomId = r.id;
-    // legacy-named branch whose *displayed* Korean name differs from the
-    // stored one — exercises the q alias lookup
-    const [lb] = await db
-      .insert(schema.branches)
-      .values({ name: "legacy-gangnam" })
-      .returning();
-    legacyBranchId = lb.id;
-    const [lr] = await db
-      .insert(schema.rooms)
-      .values({ branchId: lb.id, name: "room-m5-legacy", hourlyPrice: 9000 })
-      .returning();
-    await db.insert(schema.slotBookings).values({
-      branchId: lb.id,
-      roomId: lr.id,
-      startAt: new Date("2031-09-01T10:00:00+09:00"),
-      endAt: new Date("2031-09-01T11:00:00+09:00"),
-      status: "confirmed",
-      partySize: 1,
-      totalPrice: 9000,
-    });
+    // legacy-named branches whose *displayed* Korean names differ from
+    // the stored ones — mixed case also exercises case-insensitive q
+    // aliases; the hongdae/yeoksam pair inverts between raw and
+    // display-name ordering, proving branch sort uses display names
+    for (const name of [
+      "Legacy-Gangnam",
+      "legacy-hongdae",
+      "legacy-yeoksam",
+    ]) {
+      const [lb] = await db
+        .insert(schema.branches)
+        .values({ name })
+        .returning();
+      legacyBranchIds.push(lb.id);
+      const [lr] = await db
+        .insert(schema.rooms)
+        .values({ branchId: lb.id, name: `room-m5-${name}`, hourlyPrice: 9000 })
+        .returning();
+      await db.insert(schema.slotBookings).values({
+        branchId: lb.id,
+        roomId: lr.id,
+        startAt: new Date("2031-09-01T10:00:00+09:00"),
+        endAt: new Date("2031-09-01T11:00:00+09:00"),
+        status: "confirmed",
+        partySize: 1,
+        totalPrice: 9000,
+      });
+    }
     const [c] = await db
       .insert(schema.customers)
       .values({ name: "김예약", phone: "010-5555-0001" })
@@ -420,9 +428,9 @@ run("fetchBookingRows (DB)", () => {
 
   afterAll(async () => {
     await db.delete(schema.branches).where(eq(schema.branches.id, branchId));
-    await db
-      .delete(schema.branches)
-      .where(eq(schema.branches.id, legacyBranchId));
+    for (const id of legacyBranchIds) {
+      await db.delete(schema.branches).where(eq(schema.branches.id, id));
+    }
     await db.delete(schema.customers).where(eq(schema.customers.id, customerId));
     await client.end();
   });
@@ -522,9 +530,9 @@ run("fetchBookingRows (DB)", () => {
   });
 
   it("q matches the displayed Korean branch name via legacy aliases", async () => {
-    // stored name is "legacy-gangnam", the grid shows "강남점"
+    // stored name is "Legacy-Gangnam", the grid shows "강남점"
     const rows = await fetchBookingRows(db, { q: "강남" });
-    expect(rows.some((r) => r.branchName === "legacy-gangnam")).toBe(true);
+    expect(rows.some((r) => r.branchName === "Legacy-Gangnam")).toBe(true);
   });
 
   it("q composes with the KST date range", async () => {
@@ -560,6 +568,55 @@ run("fetchBookingRows (DB)", () => {
     expect(
       byStart[0].startAt.getTime() < byStart.at(-1)!.startAt.getTime(),
     ).toBe(true);
+  });
+
+  it("branch sort follows the displayed Korean name, not the stored id", async () => {
+    // "m5" hits the room-m5* rooms across the four seeded branches.
+    // Raw asc: hongdae < yeoksam ("h" < "y"); display asc:
+    // 역삼점 < 홍대점 — the grid must sort by what it shows.
+    // (DB collation puts Hangul before Latin, so 강남점 leads.)
+    const rows = await fetchBookingRows(db, {
+      q: "m5",
+      sort: "branch",
+      dir: "asc",
+    });
+    const ours = rows
+      .filter((r) =>
+        [
+          "test-branch-m5",
+          "Legacy-Gangnam",
+          "legacy-hongdae",
+          "legacy-yeoksam",
+        ].includes(r.branchName),
+      )
+      .map((r) => r.branchName);
+    expect(ours).toEqual([
+      "Legacy-Gangnam", // 강남점
+      "legacy-yeoksam", // 역삼점
+      "legacy-hongdae", // 홍대점 — raw order would put this before yeoksam
+      "test-branch-m5",
+      "test-branch-m5",
+      "test-branch-m5",
+      "test-branch-m5",
+      "test-branch-m5",
+    ]);
+  });
+
+  it("status sort follows the booking workflow order", async () => {
+    // BOOKING_STATUSES rank: confirmed < in_use < cancelled < blocked —
+    // collation-free, unlike sorting raw codes or Korean labels.
+    const rows = await fetchBookingRows(db, {
+      branchId,
+      sort: "status",
+      dir: "asc",
+    });
+    expect(rows.map((r) => r.status)).toEqual([
+      "confirmed",
+      "confirmed",
+      "confirmed",
+      "cancelled",
+      "blocked",
+    ]);
   });
 
   it("guest sort keeps the null-guest blocked row last both ways", async () => {

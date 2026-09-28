@@ -41,7 +41,11 @@ export interface BookingFilters {
 }
 
 import { BOOKING_STATUS_LABEL, formatKst } from "@/lib/booking-labels";
-import { branchNameAliases, formatBranchKoreanName } from "@/lib/branches";
+import {
+  BRANCH_KO_NAMES,
+  branchNameAliases,
+  formatBranchKoreanName,
+} from "@/lib/branches";
 export { BOOKING_STATUS_LABEL, formatKst };
 
 /** Grid columns that map to an orderable DB expression. */
@@ -131,13 +135,36 @@ export function parseBookingFilters(
   };
 }
 
+/**
+ * Branch sort on the *displayed* Korean name, not the stored id —
+ * the grid must sort what it shows.
+ */
+const BRANCH_DISPLAY_EXPR: SQLWrapper = sql`case ${sql.join(
+  Object.entries(BRANCH_KO_NAMES).map(
+    ([raw, ko]) => sql`when lower(${schema.branches.name}) = ${raw} then ${ko}`,
+  ),
+  sql` `,
+)} else ${schema.branches.name} end`;
+
+/**
+ * Status sort in workflow order (BOOKING_STATUSES index) — the DB
+ * collation orders Korean labels non-intuitively, so rank by the
+ * lifecycle position instead of label text.
+ */
+const STATUS_RANK_EXPR: SQLWrapper = sql`case ${sql.join(
+  BOOKING_STATUSES.map(
+    (s, i) => sql`when ${schema.slotBookings.status} = ${s} then ${i}`,
+  ),
+  sql` `,
+)} else ${BOOKING_STATUSES.length} end`;
+
 const SORT_COLS: Record<BookingSort, SQLWrapper> = {
   start: schema.slotBookings.startAt,
   end: schema.slotBookings.endAt,
-  branch: schema.branches.name,
+  branch: BRANCH_DISPLAY_EXPR,
   room: schema.rooms.name,
   guest: schema.customers.name,
-  status: schema.slotBookings.status,
+  status: STATUS_RANK_EXPR,
   amount: schema.slotBookings.totalPrice,
 };
 
@@ -199,7 +226,9 @@ export async function fetchBookingRows(
       ilike(schema.customers.name, p),
       ilike(schema.customers.phone, p),
       sql`${schema.slotBookings.id}::text ilike ${p}`,
-      ...(aliases.length ? [inArray(schema.branches.name, aliases)] : []),
+      ...(aliases.length
+        ? [inArray(sql`lower(${schema.branches.name})`, aliases)]
+        : []),
     );
     if (match) where.push(match);
   }

@@ -133,6 +133,8 @@ export function AdminBookingsTable({
     const merged: Record<string, string | undefined> = {
       ...(controls?.params ?? {}),
       q: controls?.q,
+      sort: controls?.sort,
+      dir: controls?.dir,
       ...over,
     };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
