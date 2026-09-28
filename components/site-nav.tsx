@@ -82,7 +82,9 @@ export function SiteNav({
                     target={item.target}
                     aria-current={on ? "page" : undefined}
                     aria-label={
-                      item.target ? `${item.label} — 새 창으로 열기` : undefined
+                      item.target
+                        ? `${item.label}, 별도 창에서 열기`
+                        : undefined
                     }
                     className={`rounded-chip px-3 py-2 text-[14px] font-medium transition-colors ${FOCUS} ${
                       on
@@ -116,7 +118,7 @@ export function SiteNav({
                 target={item.target}
                 aria-current={on ? "page" : undefined}
                 aria-label={
-                  item.target ? `${item.label} — 새 창으로 열기` : undefined
+                  item.target ? `${item.label}, 별도 창에서 열기` : undefined
                 }
                 className={`flex min-h-[48px] flex-1 items-center justify-center py-2 text-center text-[12px] font-medium ${FOCUS} ${
                   on ? "text-accent" : "text-muted"

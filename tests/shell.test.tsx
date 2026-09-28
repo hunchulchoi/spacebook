@@ -50,9 +50,9 @@ describe("SiteNav", () => {
     const html = renderToStaticMarkup(
       createElement(SiteNav, { items: CUSTOMER_NAV, activePath: "/book" }),
     );
-    // named target — first click opens a new window, later clicks reuse it
-    const admin = CUSTOMER_NAV.find((i) => i.label === "어드민");
-    expect(admin?.target).toBe("spacebook-admin");
+    // named target — first click opens a new window, later clicks
+    // reuse it. no rel="noopener": it would skip the named-window
+    // lookup and open a fresh tab every time (same-origin anyway)
     const adminLinks = [
       ...html.matchAll(/<a[^>]*href="\/admin"[^>]*>/g),
     ].map((m) => m[0]);
@@ -60,11 +60,13 @@ describe("SiteNav", () => {
     expect(adminLinks).toHaveLength(2);
     for (const a of adminLinks) {
       expect(a).toContain('target="spacebook-admin"');
+      expect(a).not.toContain("noopener");
+      // the named window may already exist — "별도 창" covers reuse too
+      expect(a).toContain('aria-label="어드민, 별도 창에서 열기"');
     }
-    // other nav links stay in the current window
-    expect(html.match(/<a[^>]*href="\/book"[^>]*target=/g)).toBeNull();
-    // and the new-window behaviour is announced
-    expect(html).toContain("새 창");
+    // other nav links stay in the current window — no target anywhere
+    expect(html.match(/<a[^>]*href="\/book[^"]*"[^>]*target=/g)).toBeNull();
+    expect(html.match(/<a[^>]*href="\/admin\/[^"]*"[^>]*target=/g)).toBeNull();
   });
 
   it("renders all customer nav items as links", () => {
