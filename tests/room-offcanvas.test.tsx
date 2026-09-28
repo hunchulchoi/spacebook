@@ -109,6 +109,21 @@ describe("RoomOffcanvas", () => {
     );
   });
 
+  it("never overflows the viewport on mobile — panel fits inside the gutter (issue #52)", () => {
+    render(
+      <RoomOffcanvas isOpen={true} room={MOCK_ROOM} onClose={vi.fn()} />,
+    );
+    const aside = screen.getByTestId("room-offcanvas");
+    // w-screen on the aside ignores the container's pl-6 gutter → at
+    // 390px the panel stuck out 24px to the right. The container owns
+    // the viewport width; the aside must fill the *remaining* box.
+    expect(aside.className).not.toContain("w-screen");
+    expect(aside.className).toContain("w-full");
+    const container = aside.parentElement!;
+    expect(container.className).toContain("w-screen");
+    expect(container.className).toContain("justify-end");
+  });
+
   it("clears the delayed focus move when the drawer closes before it fires", () => {
     vi.useFakeTimers();
     const props = { room: MOCK_ROOM, onClose: vi.fn() };
