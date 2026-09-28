@@ -39,4 +39,28 @@
 - `branch-page.test.tsx` — `/branch/all`이 모든 지점 룸 렌더.
 - `room-card.test.tsx` — `branchName` 라벨 렌더.
 
-전체 613 통과 · lint/tsc 클린.
+전체 619 통과 · lint/tsc 클린.
+
+## 3-에이전트 리뷰 반영 (codex / cursor-agent / agy)
+
+- 🔴 `assignBranchSlugs`가 `"all"`을 예약 — "all"이라는 이름의 지점이
+  `/branch/all`을 덮는 충돌 차단 (`all~<id8>`로 배정).
+- 🟡 전체 뷰에서 지도가 첫 지점을 선택 표시하던 문제 —
+  `selectedBranchId: null`을 명시적 "선택 없음"으로 도입.
+- 🟡 지점 0개일 때 어드민 그리드 `Math.min(...[])` → `Infinity`
+  운영 시간 — 빈 상태를 먼저 반환.
+- 🟡 `/book?branch=all`이 지점 피커로 떨어지던 경로 —
+  센티넬로 인식해 전체 뷰(룸 검증 포함)로 리다이렉트.
+- 🟡 `handleSelect` 미확인 지점 id가 상태·URL 불일치 만들던 것 —
+  조기 return.
+- agy의 popstate `interacted` 지적은 채택하지 않음 — 카탈로그가
+  `?room`을 마운트 시 직접 읽으므로 버그가 재현되지 않고,
+  `interacted=true`는 remount 시 낡은 딥링크 부활을 막는 올바른 가드.
+
+### 테스트 추가 (리뷰 반영)
+
+- `branches.test.ts` — `all` slug 예약 회귀
+- `kakao-branch-map.test.tsx` — `selectedBranchId={null}` 비선택 상태
+- `book-branch-map.test.tsx` — bare `/book` → `/branch/all`,
+  `?branch=all`, `?room` 실존 보존·미실존 제거
+- `branch-explorer.test.tsx` — 전체 뷰 `?room` 딥링크 드로어
