@@ -69,3 +69,10 @@ CNAME 생성 직후 이 머신(및 동일 ISP resolver 27.100.128.98 / 164.124.1
 사용자)은 `spacebook.devfor.link` NXDOMAIN 네거티브 캐시가 남아 있을 수 있다.
 SOA negative TTL 만료 후 자연 해소. 외부 resolver(1.1.1.1 등)·일반 클라이언트는
 영향 없음. 즉시 검증 필요 시 `curl --resolve spacebook.devfor.link:443:104.21.62.106`.
+
+## 2026-10-26 Node.js 보안 패치
+
+- Dockerfile의 deps/build/run 베이스를 `node:26.12.1-alpine`으로 고정했다.
+- 같은 Node.js 메이저 안에서 보안 패치 버전을 적용하며, 패키지 잠금 파일은 유지한다.
+- 이미지 리빌드 후 실제 컨테이너의 `node --version`과 서비스 상태를 확인한다.
+- 검증: 고정 베이스의 `node --version` → `v26.12.1`; `git diff --check` 통과. 전체 앱 빌드는 배포 리빌드에서 확인한다.
